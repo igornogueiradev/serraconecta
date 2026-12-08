@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PlusCircle, Pencil, Trash2, ChevronDown, CheckCircle2, XCircle, CalendarDays, FileDown, Send, ClipboardList, Unlock, Users, MessageCircle } from 'lucide-react';
+import { PlusCircle, Pencil, Trash2, ChevronDown, CheckCircle2, XCircle, CalendarDays, FileDown, Send, ClipboardList, Unlock, Users, MessageCircle, FileText } from 'lucide-react';
 import { FinanceiroLayout } from './FinanceiroLayout';
 import { useAgendamentos } from '@/hooks/financeiro/useAgendamentos';
 import { useUserProfile } from '@/hooks/useUserProfile';
@@ -11,6 +11,8 @@ import { isTransfer, labelRota, labelOrigem, formatarPassageiros, formatarVoo, f
 import { useMotoristas } from '@/hooks/useMotoristas';
 import { sincronizarAgendasMotoristas } from '@/integrations/firebase/motoristas';
 import { generateVoucherPDF } from '@/utils/generateVoucherPDF';
+import { generateContratoPDF } from '@/utils/generateContratoPDF';
+import { contratoAplicavel } from '@/utils/contrato';
 import { generateQuestionarioWhatsApp, linkWhatsApp, mensagemConfirmacao } from '@/utils/whatsapp';
 import { format, isToday, isTomorrow, startOfDay } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -354,6 +356,9 @@ function CardAgendamento({
           <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${COR_STATUS[a.status]}`}>
             {LABEL_STATUS[a.status]}
           </span>
+          {a.contrato_aceito && (
+            <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700">Contrato aceito</span>
+          )}
           {a.questionario_respondido ? (
             <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">Respondido</span>
           ) : a.questionario_enviado ? (
@@ -536,6 +541,18 @@ function CardAgendamento({
                 className="flex items-center gap-1 text-xs text-purple-600 hover:text-purple-800 py-1">
                 <FileDown size={14} /> Gerar Voucher
               </button>
+              {principal && contratoAplicavel(a) && (
+                a.questionario_respondido ? (
+                  <button onClick={() => resposta && generateContratoPDF(a, resposta)} disabled={!resposta}
+                    className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-900 py-1 font-medium disabled:opacity-50">
+                    <FileText size={14} /> Contrato
+                  </button>
+                ) : (
+                  <span className="flex items-center gap-1 text-xs text-slate-400 py-1" title="O contrato sai completo depois que o cliente responde o questionário">
+                    <FileText size={14} /> Contrato (aguardando questionário)
+                  </span>
+                )
+              )}
               {principal && (
                 <>
                   <button onClick={onEditar}

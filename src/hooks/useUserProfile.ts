@@ -18,7 +18,7 @@ export function useUserProfile() {
     });
   }, []);
 
-  async function updateProfile(data: Partial<Pick<UserProfile, 'phone' | 'agency_name' | 'logo_url'>>) {
+  async function updateProfile(data: Partial<Pick<UserProfile, 'phone' | 'agency_name' | 'logo_url' | 'contrato'>>) {
     const user = auth.currentUser;
     if (!user) return;
     await updateDoc(doc(db, 'users', user.uid), data);

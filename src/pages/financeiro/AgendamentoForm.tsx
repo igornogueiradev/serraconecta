@@ -8,7 +8,8 @@ import { formatarMoeda } from '@/utils/financeiro/formatters';
 import type { Agendamento, LeadVoo, StatusAgendamento, TipoAgendamento } from '@/integrations/firebase/types';
 
 export type DadosAgendamento = Omit<Agendamento,
-  'id' | 'user_id' | 'created_at' | 'questionario_enviado' | 'questionario_respondido' | 'questionario_edicao_habilitada'>;
+  'id' | 'user_id' | 'created_at' | 'questionario_enviado' | 'questionario_respondido' | 'questionario_edicao_habilitada'
+  | 'contrato_termos' | 'contrato_aceito'>;
 
 const STATUS_OPTIONS: StatusAgendamento[] = ['agendado', 'confirmado', 'concluido', 'cancelado'];
 const VOO_VAZIO = { companhia: '', numero: '', horario: '' };

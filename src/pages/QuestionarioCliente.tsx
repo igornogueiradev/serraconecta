@@ -6,11 +6,14 @@ import {
   salvarResposta,
 } from '@/integrations/firebase/questionario';
 import { generateVoucherPDF } from '@/utils/generateVoucherPDF';
+import { generateContratoPDF } from '@/utils/generateContratoPDF';
+import { contratoAplicavel, montarContrato } from '@/utils/contrato';
+import { ContratoView } from '@/components/ContratoView';
 import { LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
 import type { Agendamento, QuestionarioResposta } from '@/integrations/firebase/types';
 import { isTransfer, labelRota, labelOrigem, formatarRota } from '@/utils/financeiro/agendamento';
 import { formatarCPF, validarCPF, mascararCPF } from '@/utils/cpf';
-import { FileDown, Lock, CheckCircle2 } from 'lucide-react';
+import { FileDown, FileText, Lock, CheckCircle2, ArrowLeft } from 'lucide-react';
 
 const VAZIO = {
   nome: '', telefone: '', cpf: '', ponto_embarque: '', num_voo: '',
@@ -164,6 +167,8 @@ export default function QuestionarioCliente() {
   const [isSaving, setIsSaving] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [enviado, setEnviado] = useState(false);
+  const [revisandoContrato, setRevisandoContrato] = useState(false);
+  const [baixandoContrato, setBaixandoContrato] = useState(false);
   const [expirado, setExpirado] = useState(false);
   const [erro, setErro] = useState('');
   const [form, setForm] = useState<FormState>(VAZIO);
@@ -241,17 +246,39 @@ export default function QuestionarioCliente() {
     if (!id || !agendamento) return;
     setErro('');
     if (!validarCPF(form.cpf)) { setErro('Informe um CPF válido.'); return; }
+    if (contratoAplicavel(agendamento)) {
+      setRevisandoContrato(true);
+      window.scrollTo(0, 0);
+      return;
+    }
+    await salvar(false);
+  }
+
+  async function salvar(aceitouContrato: boolean) {
+    if (!id || !agendamento) return;
+    setErro('');
     setIsSaving(true);
-    const dados = { agendamento_id: id, owner_id: agendamento.user_id, ...form };
+    const dados = {
+      agendamento_id: id, owner_id: agendamento.user_id, ...form,
+      ...(aceitouContrato ? { contrato_aceito_em: new Date().toISOString() } : {}),
+    };
     try {
-      await salvarResposta(id, dados);
+      await salvarResposta(id, dados, aceitouContrato);
       setResposta({ ...dados });
+      setRevisandoContrato(false);
       setEnviado(true);
+      window.scrollTo(0, 0);
     } catch {
       setErro('Não foi possível enviar. Tente novamente.');
     } finally {
       setIsSaving(false);
     }
+  }
+
+  async function baixarContrato(ag: Agendamento, resp: QuestionarioResposta | null) {
+    setBaixandoContrato(true);
+    try { await generateContratoPDF(ag, resp); }
+    finally { setBaixandoContrato(false); }
   }
 
   async function handleDownload(ag: Agendamento, resp: QuestionarioResposta | null) {
@@ -292,6 +319,39 @@ export default function QuestionarioCliente() {
   const bloqueado = !!agendamento.questionario_respondido && !agendamento.questionario_edicao_habilitada;
   const transfer = isTransfer(agendamento.tipo);
   const comTour = transfer && !!agendamento.city_tour;
+  const temContrato = contratoAplicavel(agendamento);
+
+  const botaoContrato = temContrato && resposta && (
+    <button onClick={() => baixarContrato(agendamento, resposta)} disabled={baixandoContrato}
+      style={{ background: '#70885f' }} className={`${btnAzul} mb-3`}>
+      <FileText size={18} />
+      {baixandoContrato ? 'Gerando...' : 'Baixar meu Contrato'}
+    </button>
+  );
+
+  if (revisandoContrato && !enviado) {
+    return (
+      <div className="min-h-screen bg-slate-50 px-4 py-8">
+        <div className="max-w-2xl mx-auto flex flex-col gap-4">
+          <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-sm text-blue-800">
+            <p className="font-semibold">Último passo: leia o contrato</p>
+            <p>Confira os dados do serviço e as condições abaixo. Para concluir, toque em "Li e aceito o contrato" no final da página.</p>
+          </div>
+          <ContratoView contrato={montarContrato(agendamento, form)} />
+          {erro && <p className="text-red-600 text-sm text-center">{erro}</p>}
+          <button onClick={() => salvar(true)} disabled={isSaving}
+            style={{ background: '#70885f' }} className={btnAzul}>
+            <CheckCircle2 size={18} />
+            {isSaving ? 'Enviando...' : 'Li e aceito o contrato'}
+          </button>
+          <button onClick={() => { setRevisandoContrato(false); window.scrollTo(0, 0); }} disabled={isSaving}
+            className="w-full flex items-center justify-center gap-2 text-slate-600 font-medium py-3 rounded-2xl text-sm bg-white border border-slate-200">
+            <ArrowLeft size={16} /> Voltar e corrigir meus dados
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // Tela bloqueada
   if (bloqueado && !enviado) {
@@ -335,6 +395,7 @@ export default function QuestionarioCliente() {
             <FileDown size={18} />
             {isDownloading ? 'Gerando...' : 'Baixar meu Voucher'}
           </button>
+          {botaoContrato}
           <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-700">
             <Lock size={14} className="shrink-0" />
             <p>Para corrigir alguma informação, entre em contato com a agência.</p>
@@ -356,10 +417,11 @@ export default function QuestionarioCliente() {
             <p className="text-slate-500 text-sm">Seu motorista já recebeu suas informações. Até logo! 🙏</p>
           </div>
           <button onClick={() => handleDownload(agendamento, resposta)} disabled={isDownloading}
-            style={{ background: '#13324a' }} className={btnAzul}>
+            style={{ background: '#13324a' }} className={`${btnAzul} mb-3`}>
             <FileDown size={18} />
             {isDownloading ? 'Gerando...' : 'Baixar meu Voucher'}
           </button>
+          {botaoContrato}
         </div>
       </div>
     );
@@ -557,7 +619,7 @@ export default function QuestionarioCliente() {
 
           <button type="submit" disabled={isSaving}
             style={{ background: '#13324a' }} className={btnAzul}>
-            {isSaving ? 'Enviando...' : resposta ? 'Atualizar dados' : 'Confirmar dados'}
+            {isSaving ? 'Enviando...' : temContrato ? 'Continuar para o contrato' : resposta ? 'Atualizar dados' : 'Confirmar dados'}
           </button>
         </form>
       </div>

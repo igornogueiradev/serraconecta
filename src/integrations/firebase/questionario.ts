@@ -30,6 +30,7 @@ export async function getRespostaPorAgendamento(agendamentoId: string): Promise<
 export async function salvarResposta(
   agendamentoId: string,
   dados: Omit<QuestionarioResposta, 'id' | 'created_at' | 'updated_at'>,
+  contratoAceito = false,
 ): Promise<void> {
   const ref = doc(db, 'questionario_respostas', agendamentoId);
   const existente = await getDoc(ref);
@@ -44,5 +45,6 @@ export async function salvarResposta(
   await updateDoc(doc(db, 'agendamentos', agendamentoId), {
     questionario_respondido: true,
     questionario_edicao_habilitada: false,
+    ...(contratoAceito ? { contrato_aceito: true } : {}),
   });
 }

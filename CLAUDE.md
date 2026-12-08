@@ -81,6 +81,14 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 - Saída da volta calculada pelo horário do voo: `horaSaidaParaVoo()` = voo − 4h40 (embarque 40 min antes + 4h)
 - Lead "Transfer + City Tour" vira um agendamento só (`leadParaAgendamento()`); questionário pede `embarque_tour` e roteiro
 
+### Contrato do cliente (dez/2026)
+- Só Transfer e Passeio/City Tour (`contratoAplicavel()`); texto em `src/utils/contrato.ts` (`montarContrato()`), contratada fixa em `CONTRATADA` (Thayná Dantas de Araújo – ME)
+- PDF A4: `src/utils/generateContratoPDF.ts`; tela: `src/components/ContratoView.tsx`; assinatura da contratada em `public/assinatura-contratada.png`
+- Termos (entrada %, hora extra tour/transfer) editáveis no Perfil (`users.contrato`), gravados em `agendamento.contrato_termos` ao criar; sem isso usa `TERMOS_PADRAO` (30% / R$ 60 / R$ 40)
+- Data do contrato = `created_at` do agendamento
+- Questionário: depois de preencher, o cliente lê o contrato e toca "Li e aceito" → `resposta.contrato_aceito_em` + `agendamento.contrato_aceito`; depois baixa voucher e contrato
+- Agenda: botão "Contrato" só com questionário respondido; selo "Contrato aceito"
+
 ### Módulo Financeiro
 - Páginas: Dashboard, NovaReceita, EditarReceita, NovoGasto, EditarGasto, Historico, Relatorios, Agenda, NovoAgendamento, EditarAgendamento
 - `src/hooks/financeiro/` — hooks de receitas, gastos e agendamentos

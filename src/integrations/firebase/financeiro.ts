@@ -3,7 +3,8 @@ import {
   getDocs, query, where, writeBatch, deleteField,
 } from 'firebase/firestore';
 import { db, auth } from './client';
-import type { Receita, Gasto, Agendamento } from './types';
+import type { Receita, Gasto, Agendamento, ContratoTermos } from './types';
+import { TERMOS_PADRAO } from '@/utils/contrato';
 
 function uid(): string {
   const user = auth.currentUser;
@@ -109,8 +110,11 @@ export async function salvarAgendamento(
   dados: Omit<Agendamento, 'id' | 'user_id' | 'created_at'>
 ): Promise<string> {
   const user_id = uid();
+  const perfil = await getDoc(doc(db, 'users', user_id));
+  const contrato_termos = { ...TERMOS_PADRAO, ...(perfil.data()?.contrato as ContratoTermos | undefined) };
   const ref = await addDoc(collection(db, 'agendamentos'), clean({
     ...dados,
+    contrato_termos,
     user_id,
     created_at: new Date().toISOString(),
   } as Record<string, unknown>));

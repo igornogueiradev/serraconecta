@@ -7,6 +7,13 @@ export interface UserProfile {
   rating_count?: number;
   logo_url?: string;
   agency_name?: string;
+  contrato?: ContratoTermos;
+}
+
+export interface ContratoTermos {
+  entrada_pct: number;
+  hora_extra_tour: number;
+  hora_extra_transfer: number;
 }
 
 export interface Driver {
@@ -140,6 +147,8 @@ export interface Agendamento {
   motoristas_volta?: string[];
   city_tour?: AgendamentoCityTour;
   motoristas_tour?: string[];
+  contrato_termos?: ContratoTermos;
+  contrato_aceito?: boolean;
   status: StatusAgendamento;
   observacao?: string;
   questionario_enviado?: boolean;
@@ -210,6 +219,7 @@ export interface QuestionarioResposta {
   mobilidade_reduzida?: boolean;
   mobilidade_reduzida_desc?: string;
   observacoes?: string;
+  contrato_aceito_em?: string;
   created_at?: string;
   updated_at?: string;
 }

@@ -42,10 +42,12 @@ service cloud.firestore {
       allow list: if request.auth != null && request.auth.uid == resource.data.user_id;
       allow create: if request.auth != null && request.auth.uid == request.resource.data.user_id;
       allow update: if (request.auth != null && request.auth.uid == resource.data.user_id)
-        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['questionario_respondido'])
-            && request.resource.data.questionario_respondido == true)
-        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['questionario_respondido', 'questionario_edicao_habilitada'])
-            && request.resource.data.questionario_edicao_habilitada == false);
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['questionario_respondido', 'contrato_aceito'])
+            && request.resource.data.questionario_respondido == true
+            && request.resource.data.get('contrato_aceito', true) == true)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['questionario_respondido', 'questionario_edicao_habilitada', 'contrato_aceito'])
+            && request.resource.data.questionario_edicao_habilitada == false
+            && request.resource.data.get('contrato_aceito', true) == true);
       allow delete: if request.auth != null && request.auth.uid == resource.data.user_id;
     }
 

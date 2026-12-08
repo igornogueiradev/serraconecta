@@ -179,7 +179,7 @@ export function generateQuestionarioWhatsApp(agendamento: {
     `Para confirmarmos os detalhes do seu transporte, pedimos que preencha o formulário abaixo:\n\n` +
     `${detalhes}${tour}\n\n` +
     `${link}\n\n` +
-    `Após preencher, você poderá baixar seu *Voucher de Agendamento* direto na página, clicando no botão "Baixar meu Voucher". 🎫\n\n` +
+    `Ao final, você confere e aceita o *contrato* do serviço e pode baixar o *Voucher* e o *Contrato* direto na página. 🎫\n\n` +
     `Obrigado! 🙏`;
 
   return `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;

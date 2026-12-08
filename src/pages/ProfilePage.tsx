@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Building2, Phone, Save } from 'lucide-react';
+import { Building2, Phone, Save, FileText } from 'lucide-react';
+import { TERMOS_PADRAO } from '@/utils/contrato';
 import { signOut } from 'firebase/auth';
 import { auth } from '@/integrations/firebase/client';
 import { useUserProfile } from '@/hooks/useUserProfile';
@@ -12,19 +13,35 @@ export default function ProfilePage() {
 
   const [agencyName, setAgencyName] = useState('');
   const [phone, setPhone] = useState('');
+  const [entradaPct, setEntradaPct] = useState(String(TERMOS_PADRAO.entrada_pct));
+  const [horaExtraTour, setHoraExtraTour] = useState(String(TERMOS_PADRAO.hora_extra_tour));
+  const [horaExtraTransfer, setHoraExtraTransfer] = useState(String(TERMOS_PADRAO.hora_extra_transfer));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (profile) {
       setAgencyName(profile.agency_name || '');
       setPhone(profile.phone || '');
+      const termos = { ...TERMOS_PADRAO, ...profile.contrato };
+      setEntradaPct(String(termos.entrada_pct));
+      setHoraExtraTour(String(termos.hora_extra_tour));
+      setHoraExtraTransfer(String(termos.hora_extra_transfer));
     }
   }, [profile]);
 
   async function handleSave() {
+    const contrato = {
+      entrada_pct: Number(entradaPct),
+      hora_extra_tour: Number(horaExtraTour),
+      hora_extra_transfer: Number(horaExtraTransfer),
+    };
+    if (!(contrato.entrada_pct > 0 && contrato.entrada_pct <= 100) || !(contrato.hora_extra_tour >= 0) || !(contrato.hora_extra_transfer >= 0)) {
+      toast({ title: 'Valores do contrato inválidos', description: 'A entrada deve ficar entre 1% e 100%.', variant: 'destructive' });
+      return;
+    }
     setSaving(true);
     try {
-      await updateProfile({ agency_name: agencyName, phone });
+      await updateProfile({ agency_name: agencyName, phone, contrato });
       toast({ title: 'Perfil atualizado!', description: 'Suas informações foram salvas.' });
     } catch {
       toast({ title: 'Erro ao salvar', description: 'Não foi possível salvar o perfil.', variant: 'destructive' });
@@ -76,6 +93,38 @@ export default function ProfilePage() {
               placeholder="(54) 99999-9999"
               className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl p-6 shadow-sm mb-4 flex flex-col gap-4">
+          <div>
+            <p className="text-sm font-semibold text-slate-700 flex items-center gap-1.5">
+              <FileText size={14} /> Contrato
+            </p>
+            <p className="text-xs text-slate-400 mt-1">
+              Valem para os agendamentos criados a partir de agora. Os já criados mantêm os valores da época.
+            </p>
+          </div>
+          <div>
+            <label className="text-sm font-semibold text-slate-600 mb-1.5 block">Entrada para reservar (%)</label>
+            <input type="number" inputMode="numeric" min={1} max={100} value={entradaPct}
+              onChange={e => setEntradaPct(e.target.value)}
+              className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <p className="text-xs text-slate-400 mt-1">O saldo ({Math.max(0, 100 - Number(entradaPct || 0))}%) é pago no dia do serviço.</p>
+          </div>
+          <div className="flex gap-3">
+            <div className="flex-1">
+              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">Hora extra City Tour (R$)</label>
+              <input type="number" inputMode="decimal" min={0} value={horaExtraTour}
+                onChange={e => setHoraExtraTour(e.target.value)}
+                className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div className="flex-1">
+              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">Hora de espera Transfer (R$)</label>
+              <input type="number" inputMode="decimal" min={0} value={horaExtraTransfer}
+                onChange={e => setHoraExtraTransfer(e.target.value)}
+                className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
           </div>
         </div>
 
