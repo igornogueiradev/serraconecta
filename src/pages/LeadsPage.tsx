@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Users2, Phone, CalendarDays, ChevronDown, CheckCircle2, Clock, Star } from 'lucide-react';
 import { useLeads } from '@/hooks/useLeads';
 import type { Lead, LeadStatus, LeadVoo } from '@/integrations/firebase/types';
-import { leadParaAgendamentos } from '@/utils/financeiro/agendamento';
+import { leadParaAgendamento } from '@/utils/financeiro/agendamento';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
@@ -67,8 +67,7 @@ export default function LeadsPage() {
   }
 
   function converterEmAgendamento(lead: Lead) {
-    const [inicial, proximo] = leadParaAgendamentos(lead);
-    navigate('/financeiro/novo-agendamento', { state: { inicial, proximo } });
+    navigate('/financeiro/novo-agendamento', { state: { inicial: leadParaAgendamento(lead) } });
   }
 
   return (

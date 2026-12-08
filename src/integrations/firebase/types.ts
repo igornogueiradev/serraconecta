@@ -102,6 +102,15 @@ export interface Gasto {
   created_at?: string;
 }
 
+export interface AgendamentoCityTour {
+  data: string;
+  hora: string;
+  hora_fim?: string;
+  embarque?: string;
+  roteiro?: string;
+  valor?: number;
+}
+
 export interface Agendamento {
   id?: string;
   user_id: string;
@@ -129,6 +138,8 @@ export interface Agendamento {
   motorista_volta_id?: string;
   motoristas_ida?: string[];
   motoristas_volta?: string[];
+  city_tour?: AgendamentoCityTour;
+  motoristas_tour?: string[];
   status: StatusAgendamento;
   observacao?: string;
   questionario_enviado?: boolean;
@@ -195,6 +206,7 @@ export interface QuestionarioResposta {
   item_volumoso?: boolean;
   item_volumoso_desc?: string;
   roteiro?: string;
+  embarque_tour?: string;
   mobilidade_reduzida?: boolean;
   mobilidade_reduzida_desc?: string;
   observacoes?: string;

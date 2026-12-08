@@ -7,7 +7,7 @@ import { useUserProfile } from '@/hooks/useUserProfile';
 import { atualizarAgendamento, deletarAgendamento } from '@/integrations/firebase/financeiro';
 import { getRespostaPorAgendamento } from '@/integrations/firebase/questionario';
 import { formatarMoeda, formatarData, LABEL_TIPO_AGENDAMENTO, LABEL_STATUS, COR_STATUS } from '@/utils/financeiro/formatters';
-import { isTransfer, labelRota, labelOrigem, formatarPassageiros, formatarVoo, formatarRota, motoristasDoTrecho, EU } from '@/utils/financeiro/agendamento';
+import { isTransfer, labelRota, labelOrigem, formatarPassageiros, formatarVoo, formatarRota, motoristasDoTrecho, valorTransfer, EU, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
 import { useMotoristas } from '@/hooks/useMotoristas';
 import { sincronizarAgendasMotoristas } from '@/integrations/firebase/motoristas';
 import { generateVoucherPDF } from '@/utils/generateVoucherPDF';
@@ -16,7 +16,7 @@ import { format, isToday, isTomorrow, startOfDay } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import type { Agendamento, QuestionarioResposta, StatusAgendamento } from '@/integrations/firebase/types';
 
-type Leg = 'ida' | 'volta' | undefined;
+type Leg = TrechoAgendamento;
 
 interface CardItem {
   agendamento: Agendamento;
@@ -42,11 +42,12 @@ function buildItems(agendamentos: Agendamento[], hoje: Date, onlyFuture: boolean
     const isFutureIda = dataIda >= hoje;
     const statusAtivo = a.status !== 'cancelado' && a.status !== 'concluido';
 
+    const dividido = a.ida_e_volta || !!a.city_tour;
     if (onlyFuture ? (isFutureIda && statusAtivo) : (!isFutureIda || !statusAtivo)) {
       items.push({
         agendamento: a,
-        leg: a.ida_e_volta ? 'ida' : undefined,
-        cardKey: a.ida_e_volta ? `${a.id}-ida` : a.id!,
+        leg: dividido ? 'ida' : undefined,
+        cardKey: dividido ? `${a.id}-ida` : a.id!,
         displayData: a.data,
         displayHora: a.hora,
         displayDestino: formatarRota(a.destino),
@@ -64,6 +65,21 @@ function buildItems(agendamentos: Agendamento[], hoje: Date, onlyFuture: boolean
           displayData: a.data_volta,
           displayHora: a.hora_volta ?? '',
           displayDestino: formatarRota(a.destino_volta),
+        });
+      }
+    }
+
+    if (a.city_tour?.data && statusAtivo) {
+      const dataTour = startOfDay(new Date(a.city_tour.data + 'T12:00:00'));
+      const isFutureTour = dataTour >= hoje;
+      if (onlyFuture ? isFutureTour : !isFutureTour) {
+        items.push({
+          agendamento: a,
+          leg: 'tour',
+          cardKey: `${a.id}-tour`,
+          displayData: a.city_tour.data,
+          displayHora: a.city_tour.hora,
+          displayDestino: a.city_tour.roteiro,
         });
       }
     }
@@ -100,7 +116,7 @@ export default function Agenda() {
   };
   const passaFiltro = (item: CardItem) => {
     if (filtroMotorista === 'todos') return true;
-    return idsValidos(motoristasDoTrecho(item.agendamento, item.leg === 'volta')).includes(filtroMotorista);
+    return idsValidos(motoristasDoTrecho(item.agendamento, item.leg)).includes(filtroMotorista);
   };
 
   const futurosItems = buildItems(agendamentos, hoje, true).filter(passaFiltro);
@@ -149,6 +165,7 @@ export default function Agenda() {
     const waLink = generateQuestionarioWhatsApp({
       id: a.id!, clienteNome: a.clienteNome, data: a.data, hora: a.hora,
       ida_e_volta: a.ida_e_volta, data_volta: a.data_volta, hora_volta: a.hora_volta,
+      city_tour: a.city_tour,
     });
     window.open(waLink, '_blank');
   }
@@ -163,11 +180,11 @@ export default function Agenda() {
         displayData={displayData}
         displayHora={displayHora}
         displayDestino={displayDestino}
-        motoristaNome={nomesEquipe(motoristasDoTrecho(a, leg === 'volta'))}
+        motoristaNome={nomesEquipe(motoristasDoTrecho(a, leg))}
         assinatura={assinatura}
         nomesEquipe={nomesEquipe}
         expandido={expandidoKey === cardKey}
-        confirmando={confirmandoId === a.id && leg !== 'volta'}
+        confirmando={confirmandoId === a.id && (!leg || leg === 'ida')}
         onToggle={() => setExpandidoKey(expandidoKey === cardKey ? null : cardKey)}
         onEditar={() => navigate(`/financeiro/editar-agendamento/${a.id}`)}
         onConcluir={() => handleConcluir(a)}
@@ -286,6 +303,8 @@ function CardAgendamento({
   onExcluir, onConfirmarDelete, onCancelarDelete, onVoucher, onQuestionario, onPermitirEdicao,
 }: CardProps) {
   const ativo = a.status === 'agendado' || a.status === 'confirmado';
+  const principal = !leg || leg === 'ida';
+  const tour = a.city_tour;
   const [resposta, setResposta] = useState<QuestionarioResposta | null>(null);
 
   useEffect(() => {
@@ -301,9 +320,11 @@ function CardAgendamento({
     window.open(linkWhatsApp(telefone, mensagemConfirmacao(a, leg, resposta, assinatura)), '_blank');
   }
 
-  const direcaoEfetiva = leg === 'ida' ? 'in' : leg === 'volta' ? 'out' : a.direcao;
+  const direcaoEfetiva = leg === 'ida' && a.ida_e_volta ? 'in' : leg === 'volta' ? 'out' : a.direcao;
 
-  const legBadge = direcaoEfetiva === 'in'
+  const legBadge = leg === 'tour'
+    ? <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700">🗺️ TOUR</span>
+    : direcaoEfetiva === 'in'
     ? <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-blue-100 text-blue-700">🛬 IN</span>
     : direcaoEfetiva === 'out'
     ? <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-teal-100 text-teal-700">🛫 OUT</span>
@@ -318,7 +339,7 @@ function CardAgendamento({
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-slate-800 truncate">
-            {LABEL_TIPO_AGENDAMENTO[a.tipo] ?? a.tipo}
+            {leg === 'tour' ? 'City Tour' : `${LABEL_TIPO_AGENDAMENTO[a.tipo] ?? a.tipo}${tour ? ' + City Tour' : ''}`}
           </p>
           <p className="text-xs text-slate-400 truncate">
             {a.clienteNome ?? ''}
@@ -338,7 +359,7 @@ function CardAgendamento({
           ) : a.questionario_enviado ? (
             <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-700">Aguardando</span>
           ) : null}
-          {a.valorCombinado && (
+          {a.valorCombinado && leg !== 'tour' && leg !== 'volta' && (
             <span className="text-xs font-semibold text-green-700">{formatarMoeda(a.valorCombinado)}</span>
           )}
         </div>
@@ -349,14 +370,22 @@ function CardAgendamento({
         <div className="px-4 pb-3 border-t border-slate-100">
           <div className="py-2 flex flex-col gap-1 text-sm text-slate-600">
 
-            {/* Ida e volta: mostrar ambos os trajetos */}
-            {a.ida_e_volta ? (
+            {a.ida_e_volta || tour ? (
               <>
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-400">🛬 IN</span>
+                  <span className="text-slate-400">{a.ida_e_volta ? '🛬 IN' : isTransfer(a.tipo) ? '🚗 Transfer' : 'Serviço'}</span>
                   <span className="text-right">{a.hora} · {formatarData(a.data)}{a.destino ? ` · ${formatarRota(a.destino)}` : ''}</span>
                 </div>
-                {a.data_volta && (
+                {tour && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400">🗺️ Tour</span>
+                    <span className="text-right">
+                      {tour.hora}{tour.hora_fim ? `–${tour.hora_fim}` : ''} · {formatarData(tour.data)}
+                      {tour.roteiro ? ` · ${tour.roteiro}` : ''}{tour.embarque ? ` · embarque: ${tour.embarque}` : ''}
+                    </span>
+                  </div>
+                )}
+                {a.ida_e_volta && a.data_volta && (
                   <div className="flex justify-between gap-2">
                     <span className="text-slate-400">🛫 OUT</span>
                     <span className="text-right">{a.hora_volta} · {formatarData(a.data_volta)}{a.destino_volta ? ` · ${formatarRota(a.destino_volta)}` : ''}</span>
@@ -374,10 +403,11 @@ function CardAgendamento({
 
             {a.origem && !isTransfer(a.tipo) && <Row label={labelOrigem(a.tipo)} value={a.origem} />}
             {a.hora_fim && <Row label="Término previsto" value={a.hora_fim} />}
-            {a.ida_e_volta ? (
+            {a.ida_e_volta || tour ? (
               <>
-                {nomesEquipe(motoristasDoTrecho(a)) && <Row label="Motoristas da ida" value={nomesEquipe(motoristasDoTrecho(a))!} />}
-                {nomesEquipe(motoristasDoTrecho(a, true)) && <Row label="Motoristas da volta" value={nomesEquipe(motoristasDoTrecho(a, true))!} />}
+                {nomesEquipe(motoristasDoTrecho(a)) && <Row label={a.ida_e_volta ? 'Motoristas da ida' : 'Motoristas do transfer'} value={nomesEquipe(motoristasDoTrecho(a))!} />}
+                {tour && nomesEquipe(motoristasDoTrecho(a, 'tour')) && <Row label="Motoristas do tour" value={nomesEquipe(motoristasDoTrecho(a, 'tour'))!} />}
+                {a.ida_e_volta && nomesEquipe(motoristasDoTrecho(a, 'volta')) && <Row label="Motoristas da volta" value={nomesEquipe(motoristasDoTrecho(a, 'volta'))!} />}
               </>
             ) : (
               nomesEquipe(motoristasDoTrecho(a)) && <Row label="Motoristas" value={nomesEquipe(motoristasDoTrecho(a))!} />
@@ -387,6 +417,12 @@ function CardAgendamento({
             {a.voo_ida && <Row label={a.ida_e_volta ? 'Voo de ida' : 'Voo'} value={formatarVoo(a.voo_ida)} />}
             {a.voo_volta && <Row label="Voo de volta" value={formatarVoo(a.voo_volta)} />}
 
+            {a.valorCombinado && tour?.valor !== undefined && (
+              <>
+                <Row label="Transfer" value={formatarMoeda(valorTransfer(a) ?? 0)} />
+                <Row label="City Tour" value={formatarMoeda(tour.valor)} />
+              </>
+            )}
             {a.valorCombinado && (
               <div className="flex justify-between">
                 <span className="text-slate-400">Valor total</span>
@@ -447,6 +483,7 @@ function CardAgendamento({
               )}
               {resposta.item_volumoso && <Row label="Item volumoso" value={resposta.item_volumoso_desc || 'Sim'} />}
               {resposta.roteiro && <Row label="Roteiro" value={resposta.roteiro} />}
+              {resposta.embarque_tour && <Row label="Embarque tour" value={resposta.embarque_tour} />}
               {resposta.mobilidade_reduzida && <Row label="Mobilidade" value={resposta.mobilidade_reduzida_desc || 'Necessita atenção'} />}
               {resposta.observacoes && <Row label="Obs." value={resposta.observacoes} />}
             </div>
@@ -460,7 +497,7 @@ function CardAgendamento({
                   <MessageCircle size={14} /> Confirmar com cliente
                 </button>
               )}
-              {ativo && leg !== 'volta' && (
+              {ativo && principal && (
                 <>
                   {a.status === 'agendado' && (
                     <button onClick={onConfirmar}
@@ -478,19 +515,19 @@ function CardAgendamento({
                   </button>
                 </>
               )}
-              {ativo && leg !== 'volta' && (
+              {ativo && principal && (
                 <button onClick={onQuestionario}
                   className="flex items-center gap-1 text-xs text-teal-600 hover:text-teal-800 py-1">
                   <Send size={14} /> Questionário
                 </button>
               )}
-              {a.questionario_respondido && !a.questionario_edicao_habilitada && leg !== 'volta' && (
+              {a.questionario_respondido && !a.questionario_edicao_habilitada && principal && (
                 <button onClick={onPermitirEdicao}
                   className="flex items-center gap-1 text-xs text-amber-600 hover:text-amber-800 py-1">
                   <Unlock size={14} /> Permitir edição
                 </button>
               )}
-              {a.questionario_edicao_habilitada && leg !== 'volta' && (
+              {a.questionario_edicao_habilitada && principal && (
                 <span className="flex items-center gap-1 text-xs text-amber-500 py-1">
                   <Unlock size={14} /> Edição habilitada
                 </span>
@@ -499,7 +536,7 @@ function CardAgendamento({
                 className="flex items-center gap-1 text-xs text-purple-600 hover:text-purple-800 py-1">
                 <FileDown size={14} /> Gerar Voucher
               </button>
-              {leg !== 'volta' && (
+              {principal && (
                 <>
                   <button onClick={onEditar}
                     className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-700 py-1">

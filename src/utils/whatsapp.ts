@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { formatarPassageiros, formatarRota, layoutTipo } from '@/utils/financeiro/agendamento';
-import type { Agendamento, QuestionarioResposta } from '@/integrations/firebase/types';
+import { formatarPassageiros, formatarRota, layoutTipo, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
+import type { Agendamento, AgendamentoCityTour, QuestionarioResposta } from '@/integrations/firebase/types';
 
 export function generateWhatsAppLink(
   phoneNumber: string,
@@ -161,6 +161,7 @@ export function generateQuestionarioWhatsApp(agendamento: {
   ida_e_volta?: boolean;
   data_volta?: string;
   hora_volta?: string;
+  city_tour?: AgendamentoCityTour;
 }): string {
   const link = generateQuestionarioLink(agendamento.id);
   const primeiroNome = agendamento.clienteNome?.split(' ')[0];
@@ -170,11 +171,13 @@ export function generateQuestionarioWhatsApp(agendamento: {
     ? `🛬 *Chegada (IN):* ${formatarDataBR(agendamento.data)} às ${agendamento.hora}\n` +
       `🛫 *Saída (OUT):* ${formatarDataBR(agendamento.data_volta)} às ${agendamento.hora_volta}`
     : `*${formatarDataBR(agendamento.data)} às ${agendamento.hora}*`;
+  const t = agendamento.city_tour;
+  const tour = t ? `\n🗺️ *City Tour:* ${formatarDataBR(t.data)}${t.hora ? ` às ${t.hora}` : ''}` : '';
 
   const message =
     `${saudacao} 👋\n\n` +
     `Para confirmarmos os detalhes do seu transporte, pedimos que preencha o formulário abaixo:\n\n` +
-    `${detalhes}\n\n` +
+    `${detalhes}${tour}\n\n` +
     `${link}\n\n` +
     `Após preencher, você poderá baixar seu *Voucher de Agendamento* direto na página, clicando no botão "Baixar meu Voucher". 🎫\n\n` +
     `Obrigado! 🙏`;
@@ -194,10 +197,19 @@ export function formatPhoneNumber(phone: string): string {
 }
 export function mensagemConfirmacao(
   a: Agendamento,
-  leg: 'ida' | 'volta' | undefined,
+  leg: TrechoAgendamento,
   r: QuestionarioResposta | null,
   assinatura: string,
 ): string {
+  if (leg === 'tour' && a.city_tour) {
+    const t = a.city_tour;
+    return mensagemConfirmacao(
+      { ...a, tipo: 'passeio', data: t.data, hora: t.hora, hora_fim: t.hora_fim, destino: t.roteiro, origem: t.embarque, ida_e_volta: false },
+      undefined,
+      r && { ...r, ponto_embarque: r.embarque_tour || r.hotel || t.embarque, hotel: undefined },
+      assinatura,
+    );
+  }
   const volta = leg === 'volta';
   const data = volta ? a.data_volta! : a.data;
   const hora = volta ? a.hora_volta : a.hora;

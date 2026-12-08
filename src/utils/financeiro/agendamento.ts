@@ -31,11 +31,29 @@ export function montarRota(origem?: string, destino?: string) {
 
 export const EU = 'eu';
 
-export function motoristasDoTrecho(a: Partial<Agendamento>, volta = false): string[] {
-  const lista = volta
+export type TrechoAgendamento = 'ida' | 'volta' | 'tour' | undefined;
+
+export function motoristasDoTrecho(a: Partial<Agendamento>, trecho?: TrechoAgendamento): string[] {
+  const lista = trecho === 'tour'
+    ? a.motoristas_tour ?? []
+    : trecho === 'volta'
     ? a.motoristas_volta ?? (a.motorista_volta_id ? [a.motorista_volta_id] : [])
     : a.motoristas_ida ?? (a.motorista_id ? [a.motorista_id] : []);
   return lista.length ? lista : [EU];
+}
+
+export const ANTECEDENCIA_VOO_MIN = 4 * 60 + 40;
+
+export function horaSaidaParaVoo(horarioVoo: string): string {
+  const [h, m] = horarioVoo.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return '';
+  const total = (((h * 60 + m - ANTECEDENCIA_VOO_MIN) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+export function valorTransfer(a: Partial<Agendamento>): number | undefined {
+  if (a.valorCombinado === undefined) return undefined;
+  return a.valorCombinado - (a.city_tour?.valor ?? 0);
 }
 
 export function formatarRota(rota?: string) {
@@ -64,7 +82,7 @@ export function formatarPassageiros(adultos?: number, criancas?: number) {
   return partes.join(', ');
 }
 
-export function leadParaAgendamentos(lead: Lead): Partial<Agendamento>[] {
+export function leadParaAgendamento(lead: Lead): Partial<Agendamento> {
   const base: Partial<Agendamento> = {
     clienteNome: lead.nome,
     clienteTelefone: lead.telefone,
@@ -76,11 +94,12 @@ export function leadParaAgendamentos(lead: Lead): Partial<Agendamento>[] {
     ].filter(Boolean).join(' · ') || undefined,
   };
 
-  const itens: Partial<Agendamento>[] = [];
+  const tour = lead.city_tour;
+  const dataTour = tour?.data ?? lead.data_desejada;
 
   if (lead.transfer) {
     const t = lead.transfer;
-    itens.push({
+    return {
       ...base,
       tipo: 'transfer',
       data: t.data ?? lead.data_desejada,
@@ -92,28 +111,14 @@ export function leadParaAgendamentos(lead: Lead): Partial<Agendamento>[] {
       hora_volta: t.hora_volta,
       voo_ida: lead.voo_ida,
       voo_volta: lead.voo_volta,
-    });
+      city_tour: tour && dataTour ? { data: dataTour, hora: '', embarque: tour.embarque, roteiro: tour.roteiro } : undefined,
+    };
   }
 
-  if (lead.city_tour) {
-    itens.push({
-      ...base,
-      tipo: 'passeio',
-      data: lead.city_tour.data ?? lead.data_desejada,
-      origem: lead.city_tour.embarque,
-      destino: lead.city_tour.roteiro,
-    });
+  if (tour) {
+    return { ...base, tipo: 'passeio', data: dataTour, origem: tour.embarque, destino: tour.roteiro };
   }
 
-  if (!itens.length) {
-    const passeio = lead.servico === 'city_tour' || lead.servico === 'passeio' || lead.servico === 'vinicola';
-    itens.push({
-      ...base,
-      tipo: passeio ? 'passeio' : 'transfer',
-      data: lead.data_desejada,
-      destino: lead.destino,
-    });
-  }
-
-  return itens;
+  const passeio = lead.servico === 'city_tour' || lead.servico === 'passeio' || lead.servico === 'vinicola';
+  return { ...base, tipo: passeio ? 'passeio' : 'transfer', data: lead.data_desejada, destino: lead.destino };
 }

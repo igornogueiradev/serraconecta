@@ -50,6 +50,16 @@ function mostraOrigem(a: Agendamento) {
   return !!a.origem && !isTransfer(a.tipo);
 }
 
+function linhasTour(a: Agendamento): [string, string][] {
+  const t = a.city_tour;
+  if (!t) return [];
+  const rows: [string, string][] = [['Data', formatDate(t.data)]];
+  if (t.hora) rows.push(['Hora', t.hora_fim ? `${t.hora} às ${t.hora_fim}` : t.hora]);
+  if (t.roteiro) rows.push(['Roteiro', t.roteiro]);
+  if (t.embarque) rows.push(['Embarque', t.embarque]);
+  return rows;
+}
+
 function calcDocHeight(
   agendamento: Agendamento,
   resposta?: QuestionarioResposta | null,
@@ -79,6 +89,11 @@ function calcDocHeight(
     rows.push(['Hora', horaComTermino(agendamento)]);
     if (agendamento.destino) rows.push([labelRota(agendamento.tipo), agendamento.destino]);
     if (mostraOrigem(agendamento)) rows.push([labelOrigem(agendamento.tipo), agendamento.origem!]);
+  }
+
+  if (agendamento.city_tour) {
+    y += 5;
+    rows.push(...linhasTour(agendamento));
   }
 
   if (agendamento.observacao) rows.push(['Obs.', agendamento.observacao]);
@@ -211,7 +226,7 @@ export async function generateVoucherPDF(
     y += 5;
   }
 
-  drawRow('Tipo', LABEL_TIPO_AGENDAMENTO[agendamento.tipo]);
+  drawRow('Tipo', `${LABEL_TIPO_AGENDAMENTO[agendamento.tipo]}${agendamento.city_tour ? ' + City Tour' : ''}`);
   if (agendamento.clienteNome) drawRow('Cliente', agendamento.clienteNome);
 
   if (agendamento.ida_e_volta) {
@@ -228,6 +243,11 @@ export async function generateVoucherPDF(
     drawRow('Hora', horaComTermino(agendamento));
     if (agendamento.destino) drawRow(labelRota(agendamento.tipo), agendamento.destino);
     if (mostraOrigem(agendamento)) drawRow(labelOrigem(agendamento.tipo), agendamento.origem!);
+  }
+
+  if (agendamento.city_tour) {
+    drawLegLabel('CITY TOUR');
+    for (const [label, value] of linhasTour(agendamento)) drawRow(label, value);
   }
 
   if (agendamento.observacao) drawRow('Obs.', agendamento.observacao);

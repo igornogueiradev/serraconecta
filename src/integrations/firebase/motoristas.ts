@@ -5,7 +5,7 @@ import {
 import { format } from 'date-fns';
 import { getRespostaPorAgendamento } from './questionario';
 import { LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
-import { EU, formatarPassageiros, formatarRota, formatarVoo, isTransfer, motoristasDoTrecho } from '@/utils/financeiro/agendamento';
+import { EU, formatarPassageiros, formatarRota, formatarVoo, isTransfer, motoristasDoTrecho, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
 import type { Agendamento, AgendaMotorista, Motorista, QuestionarioResposta, ServicoMotorista } from './types';
 
 function uid(): string {
@@ -70,7 +70,7 @@ export async function excluirMotorista(motorista: Motorista) {
     ));
     snap.docs.forEach(d => batch.update(d.ref, { [campo]: deleteField() }));
   }
-  for (const campo of ['motoristas_ida', 'motoristas_volta']) {
+  for (const campo of ['motoristas_ida', 'motoristas_volta', 'motoristas_tour']) {
     const snap = await getDocs(query(
       collection(db, 'agendamentos'),
       where('user_id', '==', userId),
@@ -90,7 +90,7 @@ export async function getAgendaMotorista(token: string): Promise<AgendaMotorista
 
 interface Trecho {
   agendamento: Agendamento;
-  leg?: 'ida' | 'volta';
+  leg?: TrechoAgendamento;
   motoristaIds: string[];
   data: string;
   hora: string;
@@ -106,6 +106,29 @@ function juntarNomes(nomes: string[]) {
 
 function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefined, equipe?: string): ServicoMotorista {
   const a = t.agendamento;
+  if (t.leg === 'tour' && a.city_tour) {
+    const tour = a.city_tour;
+    return semVazios({
+      data: tour.data,
+      hora: tour.hora,
+      hora_fim: tour.hora_fim,
+      tipo: 'City Tour',
+      equipe,
+      rota: tour.roteiro,
+      embarque: r?.embarque_tour || tour.embarque,
+      hotel: r?.hotel,
+      cliente_nome: r?.nome || a.clienteNome,
+      cliente_telefone: r?.telefone || a.clienteTelefone,
+      passageiros: r ? formatarPassageiros(r.adultos, r.criancas) : formatarPassageiros(a.adultos, a.criancas),
+      equipamentos: r ? [
+        (r.cadeirinha ?? 0) > 0 ? `${r.cadeirinha} cadeirinha(s)` : '',
+        (r.elevacao ?? 0) > 0 ? `${r.elevacao} assento(s) de elevação` : '',
+        r.mobilidade_reduzida ? `Mobilidade reduzida: ${r.mobilidade_reduzida_desc || 'sim'}` : '',
+      ].filter(Boolean).join(' · ') : '',
+      observacao: a.observacao,
+      observacao_cliente: [r?.roteiro ? `Roteiro: ${r.roteiro}` : '', r?.observacoes ?? ''].filter(Boolean).join(' · '),
+    });
+  }
   const volta = t.leg === 'volta';
   const vooAgendamento = volta ? a.voo_volta : a.voo_ida;
   const numeroVooCliente = r ? (a.ida_e_volta ? (volta ? r.num_voo_volta : r.num_voo_ida) : r.num_voo) : undefined;
@@ -124,13 +147,13 @@ function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefi
     r.mobilidade_reduzida ? `Mobilidade reduzida: ${r.mobilidade_reduzida_desc || 'sim'}` : '',
   ].filter(Boolean).join(' · ') : '';
 
-  const trecho = t.leg === 'ida' ? 'IN' : volta ? 'OUT'
+  const trecho = t.leg === 'ida' && a.ida_e_volta ? 'IN' : volta ? 'OUT'
     : a.direcao === 'in' ? 'IN' : a.direcao === 'out' ? 'OUT' : undefined;
 
   return semVazios({
     data: t.data,
     hora: t.hora,
-    hora_fim: a.hora_fim,
+    hora_fim: volta ? undefined : a.hora_fim,
     tipo: LABEL_TIPO_AGENDAMENTO[a.tipo] ?? a.tipo,
     trecho,
     equipe,
@@ -144,7 +167,7 @@ function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefi
     bagagens,
     equipamentos,
     observacao: a.observacao,
-    observacao_cliente: [r?.roteiro ? `Roteiro: ${r.roteiro}` : '', r?.observacoes ?? ''].filter(Boolean).join(' · '),
+    observacao_cliente: [!a.city_tour && r?.roteiro ? `Roteiro: ${r.roteiro}` : '', r?.observacoes ?? ''].filter(Boolean).join(' · '),
   });
 }
 
@@ -159,10 +182,13 @@ export async function sincronizarAgendasMotoristas(agendamentos: Agendamento[]) 
     if (a.ida_e_volta) {
       trechos.push({ agendamento: a, leg: 'ida', motoristaIds: motoristasDoTrecho(a), data: a.data, hora: a.hora });
       if (a.data_volta) {
-        trechos.push({ agendamento: a, leg: 'volta', motoristaIds: motoristasDoTrecho(a, true), data: a.data_volta, hora: a.hora_volta ?? '' });
+        trechos.push({ agendamento: a, leg: 'volta', motoristaIds: motoristasDoTrecho(a, 'volta'), data: a.data_volta, hora: a.hora_volta ?? '' });
       }
     } else {
       trechos.push({ agendamento: a, motoristaIds: motoristasDoTrecho(a), data: a.data, hora: a.hora });
+    }
+    if (a.city_tour?.data) {
+      trechos.push({ agendamento: a, leg: 'tour', motoristaIds: motoristasDoTrecho(a, 'tour'), data: a.city_tour.data, hora: a.city_tour.hora });
     }
   }
 

@@ -18,7 +18,7 @@ const VAZIO = {
   adultos: 1, criancas: 0, cadeirinha: 0, elevacao: 0,
   bagagens_23kg: 0, bagagens_10kg: 0, bolsas: 0,
   item_volumoso: false, item_volumoso_desc: '',
-  roteiro: '', mobilidade_reduzida: false, mobilidade_reduzida_desc: '',
+  roteiro: '', embarque_tour: '', mobilidade_reduzida: false, mobilidade_reduzida_desc: '',
   observacoes: '',
 };
 type FormState = typeof VAZIO;
@@ -73,6 +73,19 @@ function MiniVoucher({ agendamento: original }: { agendamento: Agendamento }) {
               </div>
             )}
           </>
+        ) : agendamento.city_tour ? (
+          <>
+            <div className="flex justify-between items-center">
+              <span className="opacity-60">🚗 Transfer</span>
+              <span className="font-medium">{formatDate(agendamento.data)} às {agendamento.hora}</span>
+            </div>
+            {agendamento.destino && (
+              <div className="flex justify-between gap-4 pl-4">
+                <span className="opacity-40 shrink-0 text-xs">Rota</span>
+                <span className="text-right text-xs opacity-80">{agendamento.destino}</span>
+              </div>
+            )}
+          </>
         ) : (
           <>
             <div className="flex justify-between">
@@ -92,6 +105,25 @@ function MiniVoucher({ agendamento: original }: { agendamento: Agendamento }) {
               <div className="flex justify-between gap-4">
                 <span className="opacity-60 shrink-0">{labelOrigem(agendamento.tipo)}</span>
                 <span className="font-medium text-right">{agendamento.origem}</span>
+              </div>
+            )}
+          </>
+        )}
+
+        {agendamento.city_tour && (
+          <>
+            <div className="flex justify-between items-center">
+              <span className="opacity-60">🗺️ City Tour</span>
+              <span className="font-medium">
+                {formatDate(agendamento.city_tour.data)}
+                {agendamento.city_tour.hora ? ` às ${agendamento.city_tour.hora}` : ''}
+                {agendamento.city_tour.hora_fim ? ` – ${agendamento.city_tour.hora_fim}` : ''}
+              </span>
+            </div>
+            {agendamento.city_tour.roteiro && (
+              <div className="flex justify-between gap-4 pl-4">
+                <span className="opacity-40 shrink-0 text-xs">Roteiro</span>
+                <span className="text-right text-xs opacity-80">{agendamento.city_tour.roteiro}</span>
               </div>
             )}
           </>
@@ -139,13 +171,14 @@ export default function QuestionarioCliente() {
   useEffect(() => {
     if (!id) return;
     async function load() {
-      const ag = await getAgendamentoParaQuestionario(id!);
+      const ag = (await getAgendamentoParaQuestionario(id!)) as Agendamento | null;
       if (!ag) { setIsLoading(false); return; }
 
-      const lastData = ag.ida_e_volta && ag.data_volta ? ag.data_volta : ag.data;
-      const lastHora = ag.ida_e_volta && ag.hora_volta ? ag.hora_volta : ag.hora;
-      const agendamentoDatetime = new Date(`${lastData}T${lastHora}:00`);
-      if (agendamentoDatetime < new Date()) {
+      const momentos = [`${ag.data}T${ag.hora || '00:00'}`];
+      if (ag.ida_e_volta && ag.data_volta) momentos.push(`${ag.data_volta}T${ag.hora_volta || '00:00'}`);
+      if (ag.city_tour?.data) momentos.push(`${ag.city_tour.data}T${ag.city_tour.hora || '00:00'}`);
+      const ultimo = momentos.sort().pop()!;
+      if (new Date(`${ultimo}:00`) < new Date()) {
         setExpirado(true); setIsLoading(false); return;
       }
 
@@ -172,6 +205,7 @@ export default function QuestionarioCliente() {
           item_volumoso: resp.item_volumoso ?? false,
           item_volumoso_desc: resp.item_volumoso_desc ?? '',
           roteiro: resp.roteiro ?? '',
+          embarque_tour: resp.embarque_tour ?? '',
           mobilidade_reduzida: resp.mobilidade_reduzida ?? false,
           mobilidade_reduzida_desc: resp.mobilidade_reduzida_desc ?? '',
           observacoes: resp.observacoes ?? '',
@@ -189,7 +223,8 @@ export default function QuestionarioCliente() {
           num_voo_volta: a.voo_volta?.numero ?? '',
           adultos: a.adultos ?? 1,
           criancas: a.criancas ?? 0,
-          roteiro: !transfer ? (a.destino ?? '') : '',
+          roteiro: !transfer ? (a.destino ?? '') : (a.city_tour?.roteiro ?? ''),
+          embarque_tour: a.city_tour?.embarque ?? '',
         });
       }
       setIsLoading(false);
@@ -256,6 +291,7 @@ export default function QuestionarioCliente() {
 
   const bloqueado = !!agendamento.questionario_respondido && !agendamento.questionario_edicao_habilitada;
   const transfer = isTransfer(agendamento.tipo);
+  const comTour = transfer && !!agendamento.city_tour;
 
   // Tela bloqueada
   if (bloqueado && !enviado) {
@@ -289,6 +325,7 @@ export default function QuestionarioCliente() {
               {(resposta?.cadeirinha ?? 0) > 0 && <Row label="Cadeirinha" value={String(resposta?.cadeirinha)} />}
               {(resposta?.elevacao ?? 0) > 0 && <Row label="Elevação" value={String(resposta?.elevacao)} />}
               {resposta?.roteiro && <Row label="Roteiro" value={resposta.roteiro} />}
+              {resposta?.embarque_tour && <Row label="Embarque do tour" value={resposta.embarque_tour} />}
               {resposta?.mobilidade_reduzida && <Row label="Mobilidade" value={resposta.mobilidade_reduzida_desc || 'Necessita atenção'} />}
               {resposta?.observacoes && <Row label="Obs." value={resposta.observacoes} />}
             </div>
@@ -397,6 +434,17 @@ export default function QuestionarioCliente() {
             </div>
           )}
 
+          {comTour && (
+            <div className="bg-emerald-50 rounded-xl p-3 flex flex-col gap-2">
+              <p className="text-xs text-emerald-700 font-medium">🗺️ City Tour</p>
+              <input value={form.embarque_tour} onChange={e => set('embarque_tour', e.target.value)}
+                placeholder="Local de embarque do passeio (hotel ou endereço)" className={inputCls} />
+              <textarea value={form.roteiro} rows={3} onChange={e => set('roteiro', e.target.value)}
+                placeholder="Roteiro / pontos de interesse — Ex: Cascata do Caracol, Snowland..."
+                className={`${inputCls} resize-none`} />
+            </div>
+          )}
+
           {!transfer && (
             <div>
               <label className="block text-xs text-slate-500 mb-1">Roteiro / pontos de interesse</label>
@@ -479,7 +527,7 @@ export default function QuestionarioCliente() {
             </>
           )}
 
-          {!transfer && (
+          {(!transfer || comTour) && (
             <div>
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input type="checkbox" checked={form.mobilidade_reduzida}

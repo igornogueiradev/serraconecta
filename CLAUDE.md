@@ -11,7 +11,7 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 
 ## Regras de trabalho
 
-- Após qualquer alteração no painel: `npm run build && firebase deploy --only hosting,firestore`
+- Após qualquer alteração no painel: `npm run build && firebase deploy --only hosting,firestore` (sem o CLI instalado: `npx -y firebase-tools deploy --only hosting,firestore --project serraconecta-1737c`)
 - Para a landing page: editar em `c:\Users\igor_\Downloads\meuexecutivogramado` e `git push origin main` (Vercel faz deploy automático)
 - Nunca criar arquivos de documentação extras além deste CLAUDE.md
 - Não adicionar comentários desnecessários no código
@@ -74,6 +74,12 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 - `agenda_motorista/{token}`: cópia sem valores dos serviços de hoje em diante, refeita por `sincronizarAgendasMotoristas()` sempre que a Agenda carrega; página pública `/m/:token` (`src/pages/MotoristaAgenda.tsx`)
 - Agenda: botão "Confirmar com cliente" por trecho — WhatsApp com `mensagemConfirmacao()` (`src/utils/whatsapp.ts`), texto por tipo; usa dados do questionário se houver
 - Volta com `origem_volta` + `destino_volta` (rota montada); `formatarRota()` troca ">" antigos por "→"
+
+### City Tour dentro do Transfer (dez/2026)
+- Agendamento de Transfer pode ter `city_tour { data, hora, hora_fim?, embarque?, roteiro?, valor? }` e `motoristas_tour[]` — vira um trecho próprio (`'tour'`) na Agenda, na agenda do motorista e no "Confirmar com cliente"
+- `valorCombinado` continua sendo o TOTAL; `city_tour.valor` é a parte do tour (`valorTransfer()` = total − tour)
+- Saída da volta calculada pelo horário do voo: `horaSaidaParaVoo()` = voo − 4h40 (embarque 40 min antes + 4h)
+- Lead "Transfer + City Tour" vira um agendamento só (`leadParaAgendamento()`); questionário pede `embarque_tour` e roteiro
 
 ### Módulo Financeiro
 - Páginas: Dashboard, NovaReceita, EditarReceita, NovoGasto, EditarGasto, Historico, Relatorios, Agenda, NovoAgendamento, EditarAgendamento
