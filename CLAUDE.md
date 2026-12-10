@@ -89,6 +89,11 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 - Questionário: depois de preencher, o cliente lê o contrato e toca "Li e aceito" → `resposta.contrato_aceito_em` + `agendamento.contrato_aceito`; depois baixa voucher e contrato
 - Agenda: botão "Contrato" só com questionário respondido; selo "Contrato aceito"
 
+### Parcerias (dez/2026)
+- `parcerias/{id}` (nome, telefone?, informacoes? em texto livre) — parques, lojas etc. com comissão por indicação; só o dono lê/escreve
+- `src/pages/ParceriasPage.tsx` (`/parcerias`): busca por nome (ignora acento/maiúscula), ordem alfabética; CRUD em `src/integrations/firebase/parcerias.ts`
+- Acesso: menu lateral e "Acesso rápido" da Home (junto com Motoristas)
+
 ### Módulo Financeiro
 - Páginas: Dashboard, NovaReceita, EditarReceita, NovoGasto, EditarGasto, Historico, Relatorios, Agenda, NovoAgendamento, EditarAgendamento
 - `src/hooks/financeiro/` — hooks de receitas, gastos e agendamentos

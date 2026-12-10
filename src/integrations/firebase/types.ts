@@ -166,6 +166,15 @@ export interface Motorista {
   created_at?: string;
 }
 
+export interface Parceria {
+  id?: string;
+  user_id: string;
+  nome: string;
+  telefone?: string;
+  informacoes?: string;
+  created_at?: string;
+}
+
 export interface ServicoMotorista {
   data: string;
   hora: string;

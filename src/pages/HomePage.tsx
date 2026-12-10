@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { CalendarDays, DollarSign, Users2, PlusCircle, BarChart2, Clock } from "lucide-react";
+import { CalendarDays, DollarSign, Users2, PlusCircle, BarChart2, Clock, Handshake, Car } from "lucide-react";
 import { Header } from "@/components/Header";
 import { useAgendamentosProximos } from "@/hooks/financeiro/useAgendamentos";
 import { format } from "date-fns";
@@ -99,6 +99,26 @@ export default function HomePage({ userName, onLogout }: HomePageProps) {
             </div>
             <p className="font-semibold text-slate-800 text-sm">Nova Receita</p>
             <p className="text-xs text-slate-400">Lançar ganhos do dia</p>
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 mb-3">
+          <Link to="/parcerias"
+            className="bg-white rounded-2xl shadow-sm p-5 flex flex-col gap-2 hover:shadow-md transition-shadow">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
+              <Handshake className="w-5 h-5 text-primary" />
+            </div>
+            <p className="font-semibold text-slate-800 text-sm">Parcerias</p>
+            <p className="text-xs text-slate-400">Parques, lojas e comissões</p>
+          </Link>
+
+          <Link to="/financeiro/motoristas"
+            className="bg-white rounded-2xl shadow-sm p-5 flex flex-col gap-2 hover:shadow-md transition-shadow">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
+              <Car className="w-5 h-5 text-primary" />
+            </div>
+            <p className="font-semibold text-slate-800 text-sm">Motoristas</p>
+            <p className="text-xs text-slate-400">Parceiros e agendas</p>
           </Link>
         </div>
 

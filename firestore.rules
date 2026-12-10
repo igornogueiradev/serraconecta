@@ -66,6 +66,12 @@ service cloud.firestore {
       allow create: if request.auth != null && request.auth.uid == request.resource.data.user_id;
     }
 
+    // Parcerias (parques, lojas etc. com comissão por indicação): apenas o dono
+    match /parcerias/{docId} {
+      allow read, update, delete: if request.auth != null && request.auth.uid == resource.data.user_id;
+      allow create: if request.auth != null && request.auth.uid == request.resource.data.user_id;
+    }
+
     // Agenda pública do motorista (sem valores): abre só quem tem o link; ninguém lista
     match /agenda_motorista/{token} {
       allow get: if true;

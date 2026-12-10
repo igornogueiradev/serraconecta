@@ -219,6 +219,6 @@ export async function generateContratoPDF(agendamento: Agendamento, cliente: Dad
     doc.text(`${c.codigo} · Página ${i} de ${paginas}`, W - M, H - 8.5, { align: 'right' });
   }
 
-  const nomeArquivo = c.cliente.nome ? c.cliente.nome.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '-') : c.codigo;
+  const nomeArquivo = c.cliente.nome ? c.cliente.nome.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, '-') : c.codigo;
   doc.save(`contrato-${nomeArquivo}.pdf`);
 }

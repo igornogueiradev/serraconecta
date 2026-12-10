@@ -1,4 +1,4 @@
-import { Home, DollarSign, LayoutDashboard, PlusCircle, MinusCircle, History, BarChart2, CalendarDays, UserCircle, Users2 } from "lucide-react";
+import { Home, DollarSign, LayoutDashboard, PlusCircle, MinusCircle, History, BarChart2, CalendarDays, UserCircle, Users2, Handshake } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
   Sidebar,
@@ -16,6 +16,7 @@ const navigationItems = [
   { title: "Início", url: "/", icon: Home },
   { title: "Leads", url: "/leads", icon: Users2 },
   { title: "Agenda", url: "/financeiro/agenda", icon: CalendarDays },
+  { title: "Parcerias", url: "/parcerias", icon: Handshake },
   { title: "Meu Perfil", url: "/perfil", icon: UserCircle },
 ];
 
