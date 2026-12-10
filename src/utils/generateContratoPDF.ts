@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import type { Agendamento } from '@/integrations/firebase/types';
 import { CONTRATADA, montarContrato, type DadosCliente } from '@/utils/contrato';
+import { pdfTexto } from '@/utils/pdfTexto';
 
 const VERDE = [112, 136, 95] as const;
 const AZUL = [19, 50, 74] as const;
@@ -32,12 +33,6 @@ function carregarImagem(url: string, zoom = 1): Promise<Imagem> {
     img.onerror = reject;
     img.src = url;
   });
-}
-
-const ESPACOS_ESPECIAIS = new RegExp(`[${String.fromCharCode(0xa0)}${String.fromCharCode(0x202f)}]`, 'g');
-
-function pdfTexto(s: string) {
-  return s.replace(/\s*→\s*/g, ' – ').replace(ESPACOS_ESPECIAIS, ' ');
 }
 
 export async function generateContratoPDF(agendamento: Agendamento, cliente: DadosCliente | null): Promise<void> {

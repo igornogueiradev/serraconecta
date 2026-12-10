@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import type { Agendamento, UserProfile, QuestionarioResposta } from '@/integrations/firebase/types';
 import { LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
 import { isTransfer, labelRota, labelOrigem, formatarRota } from '@/utils/financeiro/agendamento';
+import { pdfTexto } from '@/utils/pdfTexto';
 
 const VERDE = [112, 136, 95] as const;
 const AZUL  = [19, 50, 74]  as const;
@@ -176,7 +177,7 @@ export async function generateVoucherPDF(
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(11);
   doc.setFont('helvetica', 'bold');
-  doc.text(agencyLabel, logoLoaded ? 27 : 5, 13);
+  doc.text(pdfTexto(agencyLabel), logoLoaded ? 27 : 5, 13);
   doc.setFontSize(7.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(180, 200, 180);
@@ -210,7 +211,7 @@ export async function generateVoucherPDF(
     doc.text(label, 10, y);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(30, 30, 30);
-    const lines = doc.splitTextToSize(value, W - valueX - 8);
+    const lines = doc.splitTextToSize(pdfTexto(value), W - valueX - 8);
     doc.text(lines, valueX, y);
     y += lines.length * 5 + 2;
   }
@@ -343,7 +344,7 @@ export async function generateVoucherPDF(
       doc.text(label, 10, y);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(30, 30, 30);
-      const lines = doc.splitTextToSize(value, W - valueX - 8);
+      const lines = doc.splitTextToSize(pdfTexto(value), W - valueX - 8);
       doc.text(lines, valueX, y);
       y += lines.length * 4.5 + 1.5;
     }
