@@ -5,7 +5,7 @@ import {
 import { format } from 'date-fns';
 import { getRespostaPorAgendamento } from './questionario';
 import { LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
-import { EU, formatarPassageiros, formatarRota, formatarVoo, isTransfer, motoristasDoTrecho, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
+import { EU, extraComoTransfer, trechoExtra, formatarPassageiros, formatarRota, formatarVoo, isTransfer, motoristasDoTrecho, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
 import type { Agendamento, AgendaMotorista, Motorista, QuestionarioResposta, ServicoMotorista } from './types';
 
 function uid(): string {
@@ -106,6 +106,14 @@ function juntarNomes(nomes: string[]) {
 
 function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefined, equipe?: string): ServicoMotorista {
   const a = t.agendamento;
+  const extra = trechoExtra(a, t.leg);
+  if (extra) {
+    return servicoParaMotorista(
+      { ...t, agendamento: extraComoTransfer(a, extra), leg: undefined },
+      r && { ...r, ponto_embarque: undefined, num_voo: undefined },
+      equipe,
+    );
+  }
   if (t.leg === 'tour' && a.city_tour) {
     const tour = a.city_tour;
     return semVazios({
@@ -187,6 +195,10 @@ export async function sincronizarAgendasMotoristas(agendamentos: Agendamento[]) 
     } else {
       trechos.push({ agendamento: a, motoristaIds: motoristasDoTrecho(a), data: a.data, hora: a.hora });
     }
+    a.trechos_extras?.forEach((t, i) => {
+      const leg: TrechoAgendamento = `extra-${i}`;
+      trechos.push({ agendamento: a, leg, motoristaIds: motoristasDoTrecho(a, leg), data: t.data, hora: t.hora });
+    });
     if (a.city_tour?.data) {
       trechos.push({ agendamento: a, leg: 'tour', motoristaIds: motoristasDoTrecho(a, 'tour'), data: a.city_tour.data, hora: a.city_tour.hora });
     }

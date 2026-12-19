@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { formatarPassageiros, formatarRota, layoutTipo, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
-import type { Agendamento, AgendamentoCityTour, QuestionarioResposta } from '@/integrations/firebase/types';
+import { extraComoTransfer, formatarPassageiros, formatarRota, layoutTipo, montarRota, trechoExtra, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
+import type { Agendamento, AgendamentoCityTour, QuestionarioResposta, TrechoExtra } from '@/integrations/firebase/types';
 
 export function generateWhatsAppLink(
   phoneNumber: string,
@@ -162,6 +162,7 @@ export function generateQuestionarioWhatsApp(agendamento: {
   data_volta?: string;
   hora_volta?: string;
   city_tour?: AgendamentoCityTour;
+  trechos_extras?: TrechoExtra[];
 }): string {
   const link = generateQuestionarioLink(agendamento.id);
   const primeiroNome = agendamento.clienteNome?.split(' ')[0];
@@ -172,17 +173,32 @@ export function generateQuestionarioWhatsApp(agendamento: {
       `🛫 *Saída (OUT):* ${formatarDataBR(agendamento.data_volta)} às ${agendamento.hora_volta}`
     : `*${formatarDataBR(agendamento.data)} às ${agendamento.hora}*`;
   const t = agendamento.city_tour;
-  const tour = t ? `\n🗺️ *City Tour:* ${formatarDataBR(t.data)}${t.hora ? ` às ${t.hora}` : ''}` : '';
+  const extras = (agendamento.trechos_extras ?? [])
+    .map(e => `\n📍 *${montarRota(e.origem, e.destino)}:* ${formatarDataBR(e.data)} às ${e.hora}`)
+    .join('');
+  const tour = extras + (t ? `\n🗺️ *City Tour:* ${formatarDataBR(t.data)}${t.hora ? ` às ${t.hora}` : ''}` : '');
 
   const message =
     `${saudacao} 👋\n\n` +
     `Para confirmarmos os detalhes do seu transporte, pedimos que preencha o formulário abaixo:\n\n` +
     `${detalhes}${tour}\n\n` +
     `${link}\n\n` +
-    `Ao final, você confere e aceita o *contrato* do serviço e pode baixar o *Voucher* e o *Contrato* direto na página. 🎫\n\n` +
+    `Por favor, preencha com o *nome completo* e confira a quantidade de passageiros. Ao final, você lê e aceita o *contrato*. Depois de conferirmos os dados, enviamos o contrato assinado. 🎫\n\n` +
     `Obrigado! 🙏`;
 
   return `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
+}
+
+export type MensagemContrato = 'correcao' | 'aceite' | 'assinado';
+
+export function mensagemContrato(tipo: MensagemContrato, agendamentoId: string, nome?: string): string {
+  const primeiroNome = nome?.trim().split(' ')[0];
+  const texto = {
+    correcao: 'Conferimos os dados do seu agendamento e precisamos que você corrija uma informação. Abra o link, confira nome completo, passageiros e demais dados, e aceite o contrato novamente:',
+    aceite: 'O contrato do seu agendamento foi atualizado. Abra o link, leia e, se estiver tudo certo, toque em "Li e aceito o contrato":',
+    assinado: 'Seu contrato está assinado! ✅ Abra o link para baixar o contrato e o voucher:',
+  }[tipo];
+  return `${primeiroNome ? `Olá, ${primeiroNome}!` : 'Olá!'} 😊\n\n${texto}\n\n${generateQuestionarioLink(agendamentoId)}`;
 }
 
 export function formatPhoneNumber(phone: string): string {
@@ -208,6 +224,12 @@ export function mensagemConfirmacao(
       undefined,
       r && { ...r, ponto_embarque: r.embarque_tour || r.hotel || t.embarque, hotel: undefined },
       assinatura,
+    );
+  }
+  const extra = trechoExtra(a, leg);
+  if (extra) {
+    return mensagemConfirmacao(
+      extraComoTransfer(a, extra), undefined, r && { ...r, num_voo: undefined }, assinatura,
     );
   }
   const volta = leg === 'volta';
@@ -236,8 +258,8 @@ export function mensagemConfirmacao(
     const numero = numeroCliente || voo?.numero;
     const ident = [voo?.companhia, numero].filter(Boolean).join(' ');
     if (ident || voo?.horario) {
-      const chegada = leg === 'ida' || (!leg && a.direcao === 'in');
-      const partida = volta || (!leg && a.direcao === 'out');
+      const chegada = !volta && (!!a.ida_e_volta || a.direcao === 'in');
+      const partida = volta || (!a.ida_e_volta && a.direcao === 'out');
       const rotulo = chegada ? 'chegada' : partida ? 'partida' : 'horário';
       linhas.push(`✈️ Voo ${[ident, voo?.horario ? `${rotulo} ${voo.horario}` : ''].filter(Boolean).join(', ')}`);
     }

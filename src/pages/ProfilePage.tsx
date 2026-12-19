@@ -15,7 +15,7 @@ export default function ProfilePage() {
   const [phone, setPhone] = useState('');
   const [entradaPct, setEntradaPct] = useState(String(TERMOS_PADRAO.entrada_pct));
   const [horaExtraTour, setHoraExtraTour] = useState(String(TERMOS_PADRAO.hora_extra_tour));
-  const [horaExtraTransfer, setHoraExtraTransfer] = useState(String(TERMOS_PADRAO.hora_extra_transfer));
+  const [horaExtraTransfer, setHoraExtraTransfer] = useState(String(TERMOS_PADRAO.espera_transfer));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -25,7 +25,7 @@ export default function ProfilePage() {
       const termos = { ...TERMOS_PADRAO, ...profile.contrato };
       setEntradaPct(String(termos.entrada_pct));
       setHoraExtraTour(String(termos.hora_extra_tour));
-      setHoraExtraTransfer(String(termos.hora_extra_transfer));
+      setHoraExtraTransfer(String(termos.espera_transfer));
     }
   }, [profile]);
 
@@ -33,9 +33,9 @@ export default function ProfilePage() {
     const contrato = {
       entrada_pct: Number(entradaPct),
       hora_extra_tour: Number(horaExtraTour),
-      hora_extra_transfer: Number(horaExtraTransfer),
+      espera_transfer: Number(horaExtraTransfer),
     };
-    if (!(contrato.entrada_pct > 0 && contrato.entrada_pct <= 100) || !(contrato.hora_extra_tour >= 0) || !(contrato.hora_extra_transfer >= 0)) {
+    if (!(contrato.entrada_pct > 0 && contrato.entrada_pct <= 100) || !(contrato.hora_extra_tour >= 0) || !(contrato.espera_transfer >= 0)) {
       toast({ title: 'Valores do contrato inválidos', description: 'A entrada deve ficar entre 1% e 100%.', variant: 'destructive' });
       return;
     }
@@ -112,6 +112,7 @@ export default function ProfilePage() {
               className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
             <p className="text-xs text-slate-400 mt-1">O saldo ({Math.max(0, 100 - Number(entradaPct || 0))}%) é pago no dia do serviço.</p>
           </div>
+          <p className="text-xs text-slate-400 -mb-2">A espera no aeroporto é cobrada depois da 1ª hora de atraso.</p>
           <div className="flex gap-3">
             <div className="flex-1">
               <label className="text-sm font-semibold text-slate-600 mb-1.5 block">Hora extra City Tour (R$)</label>
@@ -120,7 +121,7 @@ export default function ProfilePage() {
                 className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
             <div className="flex-1">
-              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">Hora de espera Transfer (R$)</label>
+              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">Espera no aeroporto (R$/h)</label>
               <input type="number" inputMode="decimal" min={0} value={horaExtraTransfer}
                 onChange={e => setHoraExtraTransfer(e.target.value)}
                 className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />

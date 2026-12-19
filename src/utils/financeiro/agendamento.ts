@@ -1,4 +1,4 @@
-import type { Agendamento, Lead, LeadVoo, TipoAgendamento } from '@/integrations/firebase/types';
+import type { Agendamento, Lead, LeadVoo, TipoAgendamento, TrechoExtra } from '@/integrations/firebase/types';
 
 export type LayoutAgendamento = 'transfer' | 'passeio' | 'outro';
 
@@ -31,10 +31,27 @@ export function montarRota(origem?: string, destino?: string) {
 
 export const EU = 'eu';
 
-export type TrechoAgendamento = 'ida' | 'volta' | 'tour' | undefined;
+export type TrechoAgendamento = 'ida' | 'volta' | 'tour' | `extra-${number}` | undefined;
+
+export function trechoExtra(a: Partial<Agendamento>, trecho: TrechoAgendamento): TrechoExtra | undefined {
+  return trecho?.startsWith('extra-') ? a.trechos_extras?.[Number(trecho.slice(6))] : undefined;
+}
+
+export function extraComoTransfer(a: Agendamento, t: TrechoExtra): Agendamento {
+  return {
+    ...a, tipo: 'transfer', data: t.data, hora: t.hora, hora_fim: undefined, origem: t.origem,
+    destino: montarRota(t.origem, t.destino), ida_e_volta: false, direcao: undefined, voo_ida: undefined, voo_volta: undefined,
+  };
+}
+
+export function temVariosTrechos(a: Partial<Agendamento>) {
+  return !!a.ida_e_volta || !!a.city_tour || !!a.trechos_extras?.length;
+}
 
 export function motoristasDoTrecho(a: Partial<Agendamento>, trecho?: TrechoAgendamento): string[] {
-  const lista = trecho === 'tour'
+  const lista = trecho?.startsWith('extra-')
+    ? trechoExtra(a, trecho)?.motoristas ?? []
+    : trecho === 'tour'
     ? a.motoristas_tour ?? []
     : trecho === 'volta'
     ? a.motoristas_volta ?? (a.motorista_volta_id ? [a.motorista_volta_id] : [])
@@ -108,9 +125,8 @@ export function leadParaAgendamento(lead: Lead): Partial<Agendamento> {
       destino: montarRota(t.origem, t.destino) || undefined,
       ida_e_volta: t.ida_volta,
       data_volta: t.data_volta,
-      hora_volta: t.hora_volta,
       voo_ida: lead.voo_ida,
-      voo_volta: lead.voo_volta,
+      voo_volta: lead.voo_volta?.horario || !t.hora_volta ? lead.voo_volta : { ...lead.voo_volta, horario: t.hora_volta },
       city_tour: tour && dataTour ? { data: dataTour, hora: '', embarque: tour.embarque, roteiro: tour.roteiro } : undefined,
     };
   }

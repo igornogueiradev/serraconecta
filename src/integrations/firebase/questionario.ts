@@ -1,8 +1,9 @@
 import { db, auth } from './client';
 import {
-  collection, doc, getDoc, getDocs, query, where, setDoc, updateDoc,
+  collection, deleteField, doc, getDoc, getDocs, query, where, setDoc, updateDoc,
 } from 'firebase/firestore';
-import type { QuestionarioResposta } from './types';
+import type { Agendamento, QuestionarioResposta } from './types';
+import { aceiteVigente, assinarDoc, contratoAplicavel, mesmoContrato, montarContrato } from '@/utils/contrato';
 
 export async function getAgendamentoParaQuestionario(id: string) {
   const snap = await getDoc(doc(db, 'agendamentos', id));
@@ -46,5 +47,43 @@ export async function salvarResposta(
     questionario_respondido: true,
     questionario_edicao_habilitada: false,
     ...(contratoAceito ? { contrato_aceito: true } : {}),
+  });
+}
+
+export async function liberarQuestionario(agendamentoId: string, apenasAceite: boolean) {
+  await updateDoc(doc(db, 'agendamentos', agendamentoId), {
+    questionario_edicao_habilitada: true,
+    contrato_aceito: false,
+    contrato_reaceite: apenasAceite,
+    contrato_assinado: deleteField(),
+  });
+}
+
+export async function corrigirResposta(
+  a: Agendamento,
+  atual: QuestionarioResposta,
+  correcao: Partial<QuestionarioResposta>,
+): Promise<{ precisaAceite: boolean }> {
+  const { id: _id, ...anterior } = atual;
+  const nova: QuestionarioResposta = { ...anterior, ...correcao };
+  const precisaAceite = contratoAplicavel(a) && !aceiteVigente(a, nova);
+  if (precisaAceite) await liberarQuestionario(a.id!, true);
+  await setDoc(doc(db, 'questionario_respostas', a.id!), { ...nova, updated_at: new Date().toISOString() }, { merge: true });
+  return { precisaAceite };
+}
+
+export async function assinarContrato(a: Agendamento, r: QuestionarioResposta) {
+  const [agendamento, resposta] = await Promise.all([
+    getAgendamentoParaQuestionario(a.id!) as Promise<Agendamento | null>,
+    getRespostaPorAgendamento(a.id!),
+  ]);
+  if (!agendamento || !resposta
+    || !mesmoContrato(montarContrato(agendamento, resposta), montarContrato(a, r))
+    || !aceiteVigente(agendamento, resposta)) {
+    throw new Error('contrato-mudou');
+  }
+  const em = new Date().toISOString();
+  await updateDoc(doc(db, 'agendamentos', a.id!), {
+    contrato_assinado: { em, doc: JSON.stringify(assinarDoc(agendamento, resposta, em)) },
   });
 }

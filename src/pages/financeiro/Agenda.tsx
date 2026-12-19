@@ -1,18 +1,18 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PlusCircle, Pencil, Trash2, ChevronDown, CheckCircle2, XCircle, CalendarDays, FileDown, Send, ClipboardList, Unlock, Users, MessageCircle, FileText } from 'lucide-react';
+import { PlusCircle, Pencil, Trash2, ChevronDown, CheckCircle2, XCircle, CalendarDays, FileDown, Send, ClipboardList, Users, MessageCircle } from 'lucide-react';
 import { FinanceiroLayout } from './FinanceiroLayout';
 import { useAgendamentos } from '@/hooks/financeiro/useAgendamentos';
 import { useUserProfile } from '@/hooks/useUserProfile';
 import { atualizarAgendamento, deletarAgendamento } from '@/integrations/firebase/financeiro';
 import { getRespostaPorAgendamento } from '@/integrations/firebase/questionario';
 import { formatarMoeda, formatarData, LABEL_TIPO_AGENDAMENTO, LABEL_STATUS, COR_STATUS } from '@/utils/financeiro/formatters';
-import { isTransfer, labelRota, labelOrigem, formatarPassageiros, formatarVoo, formatarRota, motoristasDoTrecho, valorTransfer, EU, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
+import { isTransfer, labelRota, labelOrigem, formatarPassageiros, formatarVoo, formatarRota, montarRota, motoristasDoTrecho, temVariosTrechos, valorTransfer, EU, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
 import { useMotoristas } from '@/hooks/useMotoristas';
 import { sincronizarAgendasMotoristas } from '@/integrations/firebase/motoristas';
 import { generateVoucherPDF } from '@/utils/generateVoucherPDF';
-import { generateContratoPDF } from '@/utils/generateContratoPDF';
-import { contratoAplicavel } from '@/utils/contrato';
+import { statusContrato } from '@/utils/contrato';
+import { ContratoPainel } from '@/components/ContratoPainel';
 import { generateQuestionarioWhatsApp, linkWhatsApp, mensagemConfirmacao } from '@/utils/whatsapp';
 import { format, isToday, isTomorrow, startOfDay } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -44,7 +44,7 @@ function buildItems(agendamentos: Agendamento[], hoje: Date, onlyFuture: boolean
     const isFutureIda = dataIda >= hoje;
     const statusAtivo = a.status !== 'cancelado' && a.status !== 'concluido';
 
-    const dividido = a.ida_e_volta || !!a.city_tour;
+    const dividido = temVariosTrechos(a);
     if (onlyFuture ? (isFutureIda && statusAtivo) : (!isFutureIda || !statusAtivo)) {
       items.push({
         agendamento: a,
@@ -69,6 +69,21 @@ function buildItems(agendamentos: Agendamento[], hoje: Date, onlyFuture: boolean
           displayDestino: formatarRota(a.destino_volta),
         });
       }
+    }
+
+    if (statusAtivo) {
+      a.trechos_extras?.forEach((t, i) => {
+        const futuro = startOfDay(new Date(t.data + 'T12:00:00')) >= hoje;
+        if (onlyFuture !== futuro) return;
+        items.push({
+          agendamento: a,
+          leg: `extra-${i}`,
+          cardKey: `${a.id}-extra-${i}`,
+          displayData: t.data,
+          displayHora: t.hora,
+          displayDestino: montarRota(t.origem, t.destino),
+        });
+      });
     }
 
     if (a.city_tour?.data && statusAtivo) {
@@ -154,11 +169,6 @@ export default function Agenda() {
     });
   }
 
-  async function handlePermitirEdicao(a: Agendamento) {
-    await atualizarAgendamento(a.id!, { questionario_edicao_habilitada: true });
-    refetch();
-  }
-
   async function handleQuestionario(a: Agendamento) {
     if (!a.questionario_enviado) {
       await atualizarAgendamento(a.id!, { questionario_enviado: true });
@@ -167,7 +177,7 @@ export default function Agenda() {
     const waLink = generateQuestionarioWhatsApp({
       id: a.id!, clienteNome: a.clienteNome, data: a.data, hora: a.hora,
       ida_e_volta: a.ida_e_volta, data_volta: a.data_volta, hora_volta: a.hora_volta,
-      city_tour: a.city_tour,
+      city_tour: a.city_tour, trechos_extras: a.trechos_extras,
     });
     window.open(waLink, '_blank');
   }
@@ -197,7 +207,7 @@ export default function Agenda() {
         onCancelarDelete={() => setConfirmandoId(null)}
         onVoucher={() => generateVoucherPDF(a, profile)}
         onQuestionario={() => handleQuestionario(a)}
-        onPermitirEdicao={() => handlePermitirEdicao(a)}
+        onAlterado={refetch}
       />
     );
   }
@@ -295,14 +305,14 @@ interface CardProps {
   onCancelarDelete: () => void;
   onVoucher: () => void;
   onQuestionario: () => void;
-  onPermitirEdicao: () => void;
+  onAlterado: () => Promise<void>;
 }
 
 function CardAgendamento({
   agendamento: a, leg, displayData, displayHora, displayDestino, motoristaNome, assinatura, nomesEquipe,
   expandido, confirmando,
   onToggle, onEditar, onConcluir, onCancelar, onConfirmar,
-  onExcluir, onConfirmarDelete, onCancelarDelete, onVoucher, onQuestionario, onPermitirEdicao,
+  onExcluir, onConfirmarDelete, onCancelarDelete, onVoucher, onQuestionario, onAlterado,
 }: CardProps) {
   const ativo = a.status === 'agendado' || a.status === 'confirmado';
   const principal = !leg || leg === 'ida';
@@ -315,6 +325,13 @@ function CardAgendamento({
     }
   }, [expandido, a.questionario_respondido]);
 
+  async function recarregar() {
+    setResposta(await getRespostaPorAgendamento(a.id!));
+    await onAlterado();
+  }
+
+  const extra = leg?.startsWith('extra-');
+  const contrato = principal ? statusContrato(a) : null;
   const aguardandoResposta = !!a.questionario_respondido && !resposta;
 
   function confirmarComCliente() {
@@ -326,6 +343,8 @@ function CardAgendamento({
 
   const legBadge = leg === 'tour'
     ? <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700">🗺️ TOUR</span>
+    : extra
+    ? <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-700">📍 TRECHO</span>
     : direcaoEfetiva === 'in'
     ? <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-blue-100 text-blue-700">🛬 IN</span>
     : direcaoEfetiva === 'out'
@@ -356,15 +375,14 @@ function CardAgendamento({
           <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${COR_STATUS[a.status]}`}>
             {LABEL_STATUS[a.status]}
           </span>
-          {a.contrato_aceito && (
-            <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700">Contrato aceito</span>
-          )}
-          {a.questionario_respondido ? (
+          {contrato ? (
+            <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${contrato.cor}`}>{contrato.texto}</span>
+          ) : a.questionario_respondido ? (
             <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">Respondido</span>
           ) : a.questionario_enviado ? (
             <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-700">Aguardando</span>
           ) : null}
-          {a.valorCombinado && leg !== 'tour' && leg !== 'volta' && (
+          {a.valorCombinado && principal && (
             <span className="text-xs font-semibold text-green-700">{formatarMoeda(a.valorCombinado)}</span>
           )}
         </div>
@@ -375,12 +393,18 @@ function CardAgendamento({
         <div className="px-4 pb-3 border-t border-slate-100">
           <div className="py-2 flex flex-col gap-1 text-sm text-slate-600">
 
-            {a.ida_e_volta || tour ? (
+            {temVariosTrechos(a) ? (
               <>
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-400">{a.ida_e_volta ? '🛬 IN' : isTransfer(a.tipo) ? '🚗 Transfer' : 'Serviço'}</span>
                   <span className="text-right">{a.hora} · {formatarData(a.data)}{a.destino ? ` · ${formatarRota(a.destino)}` : ''}</span>
                 </div>
+                {a.trechos_extras?.map((t, i) => (
+                  <div key={i} className="flex justify-between gap-2">
+                    <span className="text-slate-400">📍 Trecho</span>
+                    <span className="text-right">{t.hora} · {formatarData(t.data)} · {montarRota(t.origem, t.destino)}</span>
+                  </div>
+                ))}
                 {tour && (
                   <div className="flex justify-between gap-2">
                     <span className="text-slate-400">🗺️ Tour</span>
@@ -408,9 +432,13 @@ function CardAgendamento({
 
             {a.origem && !isTransfer(a.tipo) && <Row label={labelOrigem(a.tipo)} value={a.origem} />}
             {a.hora_fim && <Row label="Término previsto" value={a.hora_fim} />}
-            {a.ida_e_volta || tour ? (
+            {temVariosTrechos(a) ? (
               <>
                 {nomesEquipe(motoristasDoTrecho(a)) && <Row label={a.ida_e_volta ? 'Motoristas da ida' : 'Motoristas do transfer'} value={nomesEquipe(motoristasDoTrecho(a))!} />}
+                {a.trechos_extras?.map((t, i) => {
+                  const equipe = nomesEquipe(motoristasDoTrecho(a, `extra-${i}`));
+                  return equipe && <Row key={i} label={`Motoristas (${t.destino})`} value={equipe} />;
+                })}
                 {tour && nomesEquipe(motoristasDoTrecho(a, 'tour')) && <Row label="Motoristas do tour" value={nomesEquipe(motoristasDoTrecho(a, 'tour'))!} />}
                 {a.ida_e_volta && nomesEquipe(motoristasDoTrecho(a, 'volta')) && <Row label="Motoristas da volta" value={nomesEquipe(motoristasDoTrecho(a, 'volta'))!} />}
               </>
@@ -494,6 +522,8 @@ function CardAgendamento({
             </div>
           )}
 
+          {resposta && principal && <ContratoPainel agendamento={a} resposta={resposta} onAlterado={recarregar} />}
+
           {!confirmando ? (
             <div className="mt-2 flex flex-wrap gap-2">
               {ativo && (
@@ -526,33 +556,10 @@ function CardAgendamento({
                   <Send size={14} /> Questionário
                 </button>
               )}
-              {a.questionario_respondido && !a.questionario_edicao_habilitada && principal && (
-                <button onClick={onPermitirEdicao}
-                  className="flex items-center gap-1 text-xs text-amber-600 hover:text-amber-800 py-1">
-                  <Unlock size={14} /> Permitir edição
-                </button>
-              )}
-              {a.questionario_edicao_habilitada && principal && (
-                <span className="flex items-center gap-1 text-xs text-amber-500 py-1">
-                  <Unlock size={14} /> Edição habilitada
-                </span>
-              )}
               <button onClick={onVoucher}
                 className="flex items-center gap-1 text-xs text-purple-600 hover:text-purple-800 py-1">
                 <FileDown size={14} /> Gerar Voucher
               </button>
-              {principal && contratoAplicavel(a) && (
-                a.questionario_respondido ? (
-                  <button onClick={() => resposta && generateContratoPDF(a, resposta)} disabled={!resposta}
-                    className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-900 py-1 font-medium disabled:opacity-50">
-                    <FileText size={14} /> Contrato
-                  </button>
-                ) : (
-                  <span className="flex items-center gap-1 text-xs text-slate-400 py-1" title="O contrato sai completo depois que o cliente responde o questionário">
-                    <FileText size={14} /> Contrato (aguardando questionário)
-                  </span>
-                )
-              )}
               {principal && (
                 <>
                   <button onClick={onEditar}

@@ -12,7 +12,7 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 ## Regras de trabalho
 
 - Após qualquer alteração no painel: `npm run build && firebase deploy --only hosting,firestore` (sem o CLI instalado: `npx -y firebase-tools deploy --only hosting,firestore --project serraconecta-1737c`)
-- Para a landing page: editar em `c:\Users\igor_\Downloads\meuexecutivogramado` e `git push origin main` (Vercel faz deploy automático)
+- Para a landing page: editar em `c:\Users\Igor\Projetos\meuexecutivogramado` e `git push origin main` (Vercel faz deploy automático)
 - Nunca criar arquivos de documentação extras além deste CLAUDE.md
 - Não adicionar comentários desnecessários no código
 
@@ -78,16 +78,22 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 ### City Tour dentro do Transfer (dez/2026)
 - Agendamento de Transfer pode ter `city_tour { data, hora, hora_fim?, embarque?, roteiro?, valor? }` e `motoristas_tour[]` — vira um trecho próprio (`'tour'`) na Agenda, na agenda do motorista e no "Confirmar com cliente"
 - `valorCombinado` continua sendo o TOTAL; `city_tour.valor` é a parte do tour (`valorTransfer()` = total − tour)
-- Saída da volta calculada pelo horário do voo: `horaSaidaParaVoo()` = voo − 4h40 (embarque 40 min antes + 4h)
+- Sugestão de saída pelo horário do voo: `horaSaidaParaVoo()` = voo − 4h40 (embarque 40 min antes + 4h)
+- Site: "Horário do voo de volta" grava em `voo_volta.horario`; `transfer.hora_volta` de leads antigos é tratado como horário do voo
 - Lead "Transfer + City Tour" vira um agendamento só (`leadParaAgendamento()`); questionário pede `embarque_tour` e roteiro
 
 ### Contrato do cliente (dez/2026)
-- Só Transfer e Passeio/City Tour (`contratoAplicavel()`); texto em `src/utils/contrato.ts` (`montarContrato()`), contratada fixa em `CONTRATADA` (Thayná Dantas de Araújo – ME)
+- Todos os tipos (`contratoAplicavel()`); em "Outro" a descrição do agendamento é o "Tipo de serviço" e a hora extra fica a acordar; texto em `src/utils/contrato.ts` (`montarContrato()`), contratada fixa em `CONTRATADA` (Thayná Dantas de Araújo – ME)
 - PDF A4: `src/utils/generateContratoPDF.ts`; tela: `src/components/ContratoView.tsx`; assinatura da contratada em `public/assinatura-contratada.png`
-- Termos (entrada %, hora extra tour/transfer) editáveis no Perfil (`users.contrato`), gravados em `agendamento.contrato_termos` ao criar; sem isso usa `TERMOS_PADRAO` (30% / R$ 60 / R$ 40)
+- Termos (entrada %, hora extra tour, espera no aeroporto) editáveis no Perfil (`users.contrato`), gravados em `agendamento.contrato_termos` ao criar; sem isso usa `TERMOS_PADRAO` (30% / R$ 60 / R$ 50 após a 1ª hora). `espera_transfer` substituiu `hora_extra_transfer` (R$ 40), que é ignorado
 - Data do contrato = `created_at` do agendamento
-- Questionário: depois de preencher, o cliente lê o contrato e toca "Li e aceito" → `resposta.contrato_aceito_em` + `agendamento.contrato_aceito`; depois baixa voucher e contrato
-- Agenda: botão "Contrato" só com questionário respondido; selo "Contrato aceito"
+- Fluxo: cliente preenche (nome e sobrenome obrigatórios) e aceita → `resposta.contrato_aceito_em` + `contrato_aceito_doc` (cópia do texto aceito) + `agendamento.contrato_aceito` → Igor confere e assina → `agendamento.contrato_assinado { em, doc }`; o PDF assinado usa sempre essa cópia
+- `src/components/ContratoPainel.tsx` (card da Agenda): alertas, assinar, pedir correção, corrigir pelo painel, prévia, enviar. Só assina se o texto atual for igual ao aceito (`aceiteVigente()`); se mudou, pede novo aceite (`contrato_reaceite`)
+- Regras: cliente só grava a resposta antes de responder ou com `questionario_edicao_habilitada`
+
+### Trechos adicionais (dez/2026)
+- `trechos_extras[] { data, hora, origem, destino, motoristas? }` no Transfer (ex.: POA → Nova Petrópolis → Gramado → POA); cada um vira trecho `extra-N` na Agenda, agenda do motorista, voucher, questionário, contrato e "Confirmar com cliente". Valor incluído no valor do transfer
+- Saída da volta é manual, com sugestão (botão "Usar") de voo − 4h40
 
 ### Parcerias (dez/2026)
 - `parcerias/{id}` (nome, telefone?, informacoes? em texto livre) — parques, lojas etc. com comissão por indicação; só o dono lê/escreve

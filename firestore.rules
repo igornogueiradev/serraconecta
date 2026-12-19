@@ -56,8 +56,21 @@ service cloud.firestore {
     match /questionario_respostas/{docId} {
       allow get: if true;
       allow list: if request.auth != null && request.auth.uid == resource.data.owner_id;
-      allow create, update: if true;
+      allow create: if ehDono(request.resource.data) || clientePodeResponder();
+      allow update: if (ehDono(resource.data) && ehDono(request.resource.data))
+        || (clientePodeResponder() && request.resource.data.owner_id == resource.data.owner_id);
       allow delete: if false;
+
+      function ehDono(dados) {
+        return request.auth != null && request.auth.uid == dados.owner_id;
+      }
+
+      // O cliente só grava antes de responder ou quando a correção foi liberada
+      function clientePodeResponder() {
+        let a = get(/databases/$(database)/documents/agendamentos/$(docId)).data;
+        return request.resource.data.owner_id == a.user_id
+          && (a.get('questionario_respondido', false) != true || a.get('questionario_edicao_habilitada', false) == true);
+      }
     }
 
     // Motoristas parceiros: apenas o dono

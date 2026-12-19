@@ -5,11 +5,11 @@ import { useMotoristas } from '@/hooks/useMotoristas';
 import { LABEL_TIPO_AGENDAMENTO, LABEL_STATUS } from '@/utils/financeiro/formatters';
 import { TIPOS_AGENDAMENTO, ROTEIROS, EU, layoutTipo, montarRota, separarRota, motoristasDoTrecho, horaSaidaParaVoo, valorTransfer } from '@/utils/financeiro/agendamento';
 import { formatarMoeda } from '@/utils/financeiro/formatters';
-import type { Agendamento, LeadVoo, StatusAgendamento, TipoAgendamento } from '@/integrations/firebase/types';
+import type { Agendamento, LeadVoo, StatusAgendamento, TipoAgendamento, TrechoExtra } from '@/integrations/firebase/types';
 
 export type DadosAgendamento = Omit<Agendamento,
   'id' | 'user_id' | 'created_at' | 'questionario_enviado' | 'questionario_respondido' | 'questionario_edicao_habilitada'
-  | 'contrato_termos' | 'contrato_aceito'>;
+  | 'contrato_termos' | 'contrato_aceito' | 'contrato_reaceite' | 'contrato_assinado'>;
 
 const STATUS_OPTIONS: StatusAgendamento[] = ['agendado', 'confirmado', 'concluido', 'cancelado'];
 const VOO_VAZIO = { companhia: '', numero: '', horario: '' };
@@ -83,6 +83,7 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
   const [tourRoteiroLivre, setTourRoteiroLivre] = useState(!!tourInicial?.roteiro && !ROTEIROS.includes(tourInicial.roteiro));
   const [motoristasTour, setMotoristasTour] = useState<string[]>(motoristasDoTrecho(inicial, 'tour'));
   const [valorTour, setValorTour] = useState(tourInicial?.valor ? String(tourInicial.valor) : '');
+  const [extras, setExtras] = useState<TrechoExtra[]>(inicial.trechos_extras ?? []);
   const { motoristas } = useMotoristas();
   const [vooIda, setVooIda] = useState({ ...VOO_VAZIO, ...inicial.voo_ida });
   const [vooVolta, setVooVolta] = useState({ ...VOO_VAZIO, ...inicial.voo_volta });
@@ -97,7 +98,8 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
 
   const layout = layoutTipo(tipo);
   const tipos = TIPOS_AGENDAMENTO.includes(tipoInicial) ? TIPOS_AGENDAMENTO : [...TIPOS_AGENDAMENTO, tipoInicial];
-  const rotaVoltaPadrao = montarRota(destino, origem);
+  const ultimaParada = (lista: TrechoExtra[]) => lista[lista.length - 1]?.destino || destino;
+  const rotaVoltaPadrao = montarRota(ultimaParada(extras), origem);
 
   const soEu = (lista: string[]) => lista.length === 1 && lista[0] === EU;
   const comTour = layout === 'transfer' && incluirTour;
@@ -112,21 +114,41 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
     if (soEu(motoristasTour)) setMotoristasTour(motoristasIda);
   }
 
-  function mudarVooVolta(voo: typeof VOO_VAZIO) {
-    if (voo.horario && voo.horario !== vooVolta.horario) setHoraVolta(horaSaidaParaVoo(voo.horario));
-    setVooVolta(voo);
+  function mudarExtras(novos: TrechoExtra[]) {
+    if (idaEVolta && origemVolta.trim() === ultimaParada(extras).trim()) setOrigemVolta(ultimaParada(novos));
+    setExtras(novos);
   }
 
-  function mudarVooIda(voo: typeof VOO_VAZIO) {
-    if (!idaEVolta && direcao === 'out' && voo.horario && voo.horario !== vooIda.horario) setHora(horaSaidaParaVoo(voo.horario));
-    setVooIda(voo);
+  function mudarExtra(i: number, campos: Partial<TrechoExtra>) {
+    mudarExtras(extras.map((t, j) => (j === i ? { ...t, ...campos } : t)));
+  }
+
+  function sugestaoSaida(horarioVoo: string, saida: string, usar: (h: string) => void) {
+    if (!horarioVoo) return null;
+    const sugestao = horaSaidaParaVoo(horarioVoo);
+    const diaAnterior = sugestao > horarioVoo;
+    return (
+      <div className="flex flex-col gap-1">
+        {saida !== sugestao && (
+          <div className="flex items-center justify-between gap-2 bg-white border border-blue-200 rounded-xl px-3 py-2 text-xs text-blue-800">
+            <span>Sugestão de saída: <b>{sugestao}</b>{diaAnterior ? ' do dia anterior' : ''} (voo {horarioVoo} − 4h40)</span>
+            <button type="button" onClick={() => usar(sugestao)} className="bg-blue-700 text-white font-medium rounded-lg px-3 py-1.5">
+              Usar
+            </button>
+          </div>
+        )}
+        {saida && saida >= horarioVoo && !diaAnterior && (
+          <p className="text-xs text-red-600 font-medium">A saída está no horário do voo ou depois dele. Confira.</p>
+        )}
+      </div>
+    );
   }
 
   function marcarIdaEVolta(marcado: boolean) {
     setIdaEVolta(marcado);
     if (!marcado) return;
     if (!origemVolta.trim() && !destinoVolta.trim()) {
-      setOrigemVolta(destino);
+      setOrigemVolta(ultimaParada(extras));
       setDestinoVolta(origem);
     }
     if (soEu(motoristasVolta)) setMotoristasVolta(motoristasIda);
@@ -174,8 +196,13 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
     const voltar = transfer && idaEVolta;
     if (!data) { setErro('Informe a data.'); return; }
     if (!hora) { setErro(transfer ? 'Informe o horário da ida.' : 'Informe o horário de início.'); return; }
+    if (layout === 'outro' && !destino.trim()) { setErro('Informe a descrição do serviço.'); return; }
     if (voltar && !dataVolta) { setErro('Informe a data da volta.'); return; }
     if (voltar && !horaVolta) { setErro('Informe o horário da volta.'); return; }
+    if (transfer && extras.some(t => !t.data || !t.hora || !t.origem.trim() || !t.destino.trim())) {
+      setErro('Preencha origem, destino, data e horário de cada trecho adicional.');
+      return;
+    }
     const tour = transfer && incluirTour;
     if (tour && !tourData) { setErro('Informe a data do city tour.'); return; }
     if (tour && !tourHora) { setErro('Informe o horário de início do city tour.'); return; }
@@ -209,6 +236,14 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
         roteiro: tourRoteiro.trim() || undefined,
         valor: valorTour ? numero(valorTour) : undefined,
       } : undefined,
+      trechos_extras: transfer && extras.length
+        ? extras
+          .map(t => ({
+            data: t.data, hora: t.hora, origem: t.origem.trim(), destino: t.destino.trim(),
+            motoristas: t.motoristas && !soEu(t.motoristas) ? t.motoristas : undefined,
+          }))
+          .sort((x, y) => (x.data + x.hora).localeCompare(y.data + y.hora))
+        : undefined,
       motoristas_tour: tour && !soEu(motoristasTour) ? motoristasTour : undefined,
       valorCombinado: valorCombinado || (tour && valorTour) ? numero(valorCombinado) + (tour ? numero(valorTour) : 0) : undefined,
       adiantamentoPago: adiantamentoPago ? parseFloat(adiantamentoPago) : undefined,
@@ -299,9 +334,45 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
                 <input type="time" value={hora} onChange={e => setHora(e.target.value)} className={inputCls} />
               </Campo>
             </div>
-            {camposVoo(vooIda, mudarVooIda, idaEVolta ? 'Voo de ida (opcional)' : 'Voo (opcional)')}
+            {camposVoo(vooIda, setVooIda, idaEVolta ? 'Voo de ida (opcional)' : 'Voo (opcional)')}
+            {!idaEVolta && direcao === 'out' && sugestaoSaida(vooIda.horario, hora, setHora)}
             {campoMotorista(idaEVolta ? 'Motoristas da ida' : 'Motoristas', motoristasIda, setMotoristasIda)}
           </div>
+
+          {extras.map((t, i) => (
+            <div key={i} className="bg-amber-50 rounded-2xl p-4 flex flex-col gap-3 border border-amber-100">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-amber-700 uppercase tracking-wide">📍 Trecho adicional {i + 1}</p>
+                <button type="button" onClick={() => mudarExtras(extras.filter((_, j) => j !== i))}
+                  className="text-xs text-red-500 hover:text-red-700 font-medium py-1">
+                  Remover
+                </button>
+              </div>
+              <Campo label="Origem *">
+                <input type="text" placeholder="Ex: Nova Petrópolis" value={t.origem}
+                  onChange={e => mudarExtra(i, { origem: e.target.value })} className={inputCls} />
+              </Campo>
+              <Campo label="Destino *">
+                <input type="text" placeholder="Ex: Gramado" value={t.destino}
+                  onChange={e => mudarExtra(i, { destino: e.target.value })} className={inputCls} />
+              </Campo>
+              <div className="flex gap-3">
+                <Campo label="Data *">
+                  <input type="date" value={t.data} min={data} onChange={e => mudarExtra(i, { data: e.target.value })} className={inputCls} />
+                </Campo>
+                <Campo label="Horário *">
+                  <input type="time" value={t.hora} onChange={e => mudarExtra(i, { hora: e.target.value })} className={inputCls} />
+                </Campo>
+              </div>
+              {campoMotorista('Motoristas do trecho', t.motoristas?.length ? t.motoristas : [EU], v => mudarExtra(i, { motoristas: v }))}
+            </div>
+          ))}
+
+          <button type="button"
+            onClick={() => mudarExtras([...extras, { data: '', hora: '', origem: ultimaParada(extras), destino: '', motoristas: motoristasIda }])}
+            className="w-full bg-white border border-dashed border-slate-300 text-slate-600 text-sm font-medium py-3 rounded-2xl">
+            + Adicionar trecho
+          </button>
 
           <div className="bg-white rounded-2xl p-4 shadow-sm">
             <label className="flex items-center gap-3 cursor-pointer select-none">
@@ -324,16 +395,16 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
                     onChange={e => setHoraVolta(e.target.value)} className={inputCls} />
                 </Campo>
               </div>
-              <p className="text-xs text-blue-500 -mt-1">Ao informar o horário do voo de volta, a saída é calculada 4h40 antes (embarque 40 min antes do voo + 4h).</p>
+              {sugestaoSaida(vooVolta.horario, horaVolta, setHoraVolta)}
               <Campo label="Origem">
-                <input type="text" placeholder={destino || 'Ex: Gramado'} value={origemVolta}
+                <input type="text" placeholder={ultimaParada(extras) || 'Ex: Gramado'} value={origemVolta}
                   onChange={e => setOrigemVolta(e.target.value)} className={inputCls} />
               </Campo>
               <Campo label="Destino">
                 <input type="text" placeholder={origem || 'Ex: Aeroporto POA'} value={destinoVolta}
                   onChange={e => setDestinoVolta(e.target.value)} className={inputCls} />
               </Campo>
-              {camposVoo(vooVolta, mudarVooVolta, 'Voo de volta (opcional)')}
+              {camposVoo(vooVolta, setVooVolta, 'Voo de volta (opcional)')}
               {campoMotorista('Motoristas da volta', motoristasVolta, setMotoristasVolta)}
             </div>
           ) : (
@@ -447,7 +518,7 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
 
       {layout === 'outro' && (
         <div className={cardCls}>
-          <Campo label="Descrição">
+          <Campo label="Descrição do serviço * (sai no contrato)">
             <input type="text" placeholder="Ex: Levar documentos ao cartório" value={destino}
               onChange={e => setDestino(e.target.value)} className={inputCls} />
           </Campo>

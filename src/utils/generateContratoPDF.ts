@@ -1,6 +1,5 @@
 import { jsPDF } from 'jspdf';
-import type { Agendamento } from '@/integrations/firebase/types';
-import { CONTRATADA, montarContrato, type DadosCliente } from '@/utils/contrato';
+import { CONTRATADA, type ContratoDoc } from '@/utils/contrato';
 import { pdfTexto } from '@/utils/pdfTexto';
 
 const VERDE = [112, 136, 95] as const;
@@ -35,9 +34,8 @@ function carregarImagem(url: string, zoom = 1): Promise<Imagem> {
   });
 }
 
-export async function generateContratoPDF(agendamento: Agendamento, cliente: DadosCliente | null): Promise<void> {
-  const c = montarContrato(agendamento, cliente);
-  const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+export async function generateContratoPDF(c: ContratoDoc): Promise<void> {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
 
   const [logo, assinatura] = await Promise.all([
     carregarImagem('/LOGO.png', 1.6).catch(() => null),
@@ -73,7 +71,7 @@ export async function generateContratoPDF(agendamento: Agendamento, cliente: Dad
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(...CINZA);
-  doc.text(`Contrato nº ${c.codigo}`, W / 2, y, { align: 'center' });
+  doc.text(`Contrato nº ${c.codigo}${c.assinaturaContratada ? '' : ' · PRÉVIA, sem assinatura da contratada'}`, W / 2, y, { align: 'center' });
   y += 10;
 
   function garantir(altura: number) {
@@ -168,7 +166,7 @@ export async function generateContratoPDF(agendamento: Agendamento, cliente: Dad
   const xB = M + colW + 12;
   const linhaY = y;
 
-  if (assinatura) {
+  if (assinatura && c.assinaturaContratada) {
     const altura = 22;
     const largura = (assinatura.w / assinatura.h) * altura;
     doc.addImage(assinatura.dataUrl, 'PNG', xA + colW / 2 - largura / 2, linhaY - altura + 3, largura, altura);
@@ -196,7 +194,7 @@ export async function generateContratoPDF(agendamento: Agendamento, cliente: Dad
     ['CONTRATADA', 'b'],
     [CONTRATADA.razao_social, 'n'],
     [`CNPJ ${CONTRATADA.cnpj}`, 'n'],
-    [c.assinaturaContratada, 'g'],
+    ...(c.assinaturaContratada ? [[c.assinaturaContratada, 'g'] as [string, 'g']] : []),
   ]);
   coluna(xB, [
     ['CONTRATANTE', 'b'],
@@ -220,5 +218,5 @@ export async function generateContratoPDF(agendamento: Agendamento, cliente: Dad
   }
 
   const nomeArquivo = c.cliente.nome ? c.cliente.nome.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, '-') : c.codigo;
-  doc.save(`contrato-${nomeArquivo}.pdf`);
+  doc.save(`contrato-${nomeArquivo}${c.assinaturaContratada ? '' : '-previa'}.pdf`);
 }

@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
-import type { Agendamento, UserProfile, QuestionarioResposta } from '@/integrations/firebase/types';
+import type { Agendamento, UserProfile, QuestionarioResposta, TrechoExtra } from '@/integrations/firebase/types';
 import { LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
-import { isTransfer, labelRota, labelOrigem, formatarRota } from '@/utils/financeiro/agendamento';
+import { isTransfer, labelRota, labelOrigem, formatarRota, montarRota } from '@/utils/financeiro/agendamento';
 import { pdfTexto } from '@/utils/pdfTexto';
 
 const VERDE = [112, 136, 95] as const;
@@ -51,6 +51,10 @@ function mostraOrigem(a: Agendamento) {
   return !!a.origem && !isTransfer(a.tipo);
 }
 
+function linhasExtra(t: TrechoExtra): [string, string][] {
+  return [['Data', formatDate(t.data)], ['Hora', t.hora], ['Rota', montarRota(t.origem, t.destino)]];
+}
+
 function linhasTour(a: Agendamento): [string, string][] {
   const t = a.city_tour;
   if (!t) return [];
@@ -90,6 +94,11 @@ function calcDocHeight(
     rows.push(['Hora', horaComTermino(agendamento)]);
     if (agendamento.destino) rows.push([labelRota(agendamento.tipo), agendamento.destino]);
     if (mostraOrigem(agendamento)) rows.push([labelOrigem(agendamento.tipo), agendamento.origem!]);
+  }
+
+  for (const t of agendamento.trechos_extras ?? []) {
+    y += 5;
+    rows.push(...linhasExtra(t));
   }
 
   if (agendamento.city_tour) {
@@ -227,6 +236,13 @@ export async function generateVoucherPDF(
     y += 5;
   }
 
+  function desenharExtras() {
+    for (const t of agendamento.trechos_extras ?? []) {
+      drawLegLabel('TRECHO ADICIONAL');
+      for (const [label, value] of linhasExtra(t)) drawRow(label, value);
+    }
+  }
+
   drawRow('Tipo', `${LABEL_TIPO_AGENDAMENTO[agendamento.tipo]}${agendamento.city_tour ? ' + City Tour' : ''}`);
   if (agendamento.clienteNome) drawRow('Cliente', agendamento.clienteNome);
 
@@ -235,6 +251,7 @@ export async function generateVoucherPDF(
     drawRow('Data', formatDate(agendamento.data));
     drawRow('Hora', agendamento.hora);
     if (agendamento.destino) drawRow('Rota', agendamento.destino);
+    desenharExtras();
     drawLegLabel('OUT');
     if (agendamento.data_volta) drawRow('Data', formatDate(agendamento.data_volta));
     if (agendamento.hora_volta) drawRow('Hora', agendamento.hora_volta);
@@ -244,6 +261,7 @@ export async function generateVoucherPDF(
     drawRow('Hora', horaComTermino(agendamento));
     if (agendamento.destino) drawRow(labelRota(agendamento.tipo), agendamento.destino);
     if (mostraOrigem(agendamento)) drawRow(labelOrigem(agendamento.tipo), agendamento.origem!);
+    desenharExtras();
   }
 
   if (agendamento.city_tour) {

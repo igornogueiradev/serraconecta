@@ -2,7 +2,7 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import type { Agendamento, ContratoTermos, LeadVoo, QuestionarioResposta } from '@/integrations/firebase/types';
 import { formatarMoeda } from '@/utils/financeiro/formatters';
-import { formatarRota, isTransfer, layoutTipo, separarRota, valorTransfer } from '@/utils/financeiro/agendamento';
+import { formatarRota, horaSaidaParaVoo, isTransfer, layoutTipo, montarRota, separarRota, valorTransfer } from '@/utils/financeiro/agendamento';
 import { formatarCPF } from '@/utils/cpf';
 
 export const CONTRATADA = {
@@ -17,7 +17,7 @@ export const CONTRATADA = {
 export const TERMOS_PADRAO: ContratoTermos = {
   entrada_pct: 30,
   hora_extra_tour: 60,
-  hora_extra_transfer: 40,
+  espera_transfer: 50,
 };
 
 export function termosDoAgendamento(a: Partial<Agendamento>): ContratoTermos {
@@ -25,7 +25,7 @@ export function termosDoAgendamento(a: Partial<Agendamento>): ContratoTermos {
 }
 
 export function contratoAplicavel(a: Partial<Agendamento>) {
-  return !!a.tipo && layoutTipo(a.tipo) !== 'outro';
+  return !!a.tipo;
 }
 
 const UNIDADES = ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez',
@@ -98,7 +98,7 @@ export interface ContratoDoc {
   clausulas: ClausulaContrato[];
   fechamento: string;
   localData: string;
-  assinaturaContratada: string;
+  assinaturaContratada?: string;
   cliente: { nome: string; cpf: string; telefone: string };
   aceite?: string;
 }
@@ -112,11 +112,19 @@ function textoVoo(voo: LeadVoo | undefined, numeroCliente?: string) {
   return partes.length ? `voo ${partes.join(' ')}` : '';
 }
 
+function detalheSaida(voo: string, saida?: string, horarioVoo?: string) {
+  if (!voo) return '';
+  return horarioVoo && saida === horaSaidaParaVoo(horarioVoo) ? ` (${voo}; saída 4h antes do horário de embarque)` : ` (${voo})`;
+}
+
 function itensTransfer(a: Agendamento, r: DadosCliente | null): BlocoContrato[] {
   const itens: BlocoContrato[] = [];
   const [origem, destino] = separarRota(a.destino, a.origem);
   const rota = origem && destino ? `${origem} → ${destino}` : formatarRota(a.destino) || 'Traslado';
-  itens.push({ tipo: 'item', rotulo: 'Tipo de serviço', valor: `Traslado ${rota}${a.ida_e_volta ? ' (ida e volta)' : ''}` });
+  const percurso = a.trechos_extras?.length
+    ? [rota, ...a.trechos_extras.map(t => t.destino), a.ida_e_volta ? separarRota(a.destino_volta, a.origem_volta)[1] : ''].filter(Boolean).join(' → ')
+    : `${rota}${a.ida_e_volta ? ' (ida e volta)' : ''}`;
+  itens.push({ tipo: 'item', rotulo: 'Tipo de serviço', valor: `Traslado ${percurso}` });
 
   const partida = !a.ida_e_volta && a.direcao === 'out';
   const vooIda = textoVoo(a.voo_ida, a.ida_e_volta ? r?.num_voo_ida : r?.num_voo);
@@ -124,7 +132,7 @@ function itensTransfer(a: Agendamento, r: DadosCliente | null): BlocoContrato[] 
     itens.push({
       tipo: 'item', rotulo: 'Data e horário',
       valor: `${dataBR(a.data)} — saída${origem ? ` de ${origem}` : ''} às ${a.hora}h` +
-        (a.voo_ida?.horario ? ` (${vooIda}; saída 4h antes do horário de embarque)` : vooIda ? ` (${vooIda})` : ''),
+        detalheSaida(vooIda, a.hora, a.voo_ida?.horario),
     });
   } else {
     itens.push({
@@ -133,6 +141,13 @@ function itensTransfer(a: Agendamento, r: DadosCliente | null): BlocoContrato[] 
     });
   }
 
+  a.trechos_extras?.forEach((t, i, lista) => {
+    itens.push({
+      tipo: 'item', rotulo: lista.length > 1 ? `Trecho adicional ${i + 1}` : 'Trecho adicional',
+      valor: `${dataBR(t.data)} às ${t.hora}h — ${montarRota(t.origem, t.destino)}`,
+    });
+  });
+
   if (a.ida_e_volta && a.data_volta) {
     const [origemVolta] = separarRota(a.destino_volta, a.origem_volta);
     const saidaDe = origemVolta || destino;
@@ -140,7 +155,7 @@ function itensTransfer(a: Agendamento, r: DadosCliente | null): BlocoContrato[] 
     itens.push({
       tipo: 'item', rotulo: 'Data e horário da volta',
       valor: `${dataBR(a.data_volta)} — saída${saidaDe ? ` de ${saidaDe}` : ''} às ${a.hora_volta}h` +
-        (a.voo_volta?.horario ? ` (${vooVolta}; saída 4h antes do horário de embarque)` : vooVolta ? ` (${vooVolta})` : ''),
+        detalheSaida(vooVolta, a.hora_volta, a.voo_volta?.horario),
     });
   }
 
@@ -162,6 +177,16 @@ function itensTour(a: Agendamento, r: DadosCliente | null): BlocoContrato[] {
   const embarque = (a.city_tour ? r?.embarque_tour || r?.hotel : r?.ponto_embarque) || t.embarque;
   if (embarque) itens.push({ tipo: 'item', rotulo: 'Local de embarque', valor: embarque });
   if (r?.roteiro && r.roteiro !== t.roteiro) itens.push({ tipo: 'item', rotulo: 'Roteiro / pontos de interesse', valor: r.roteiro });
+  return itens;
+}
+
+function itensOutro(a: Agendamento, r: DadosCliente | null): BlocoContrato[] {
+  const itens: BlocoContrato[] = [
+    { tipo: 'item', rotulo: 'Tipo de serviço', valor: a.destino?.trim() || 'Conforme combinado entre as partes' },
+    { tipo: 'item', rotulo: 'Data e horário', valor: `${dataBR(a.data)} às ${a.hora}h${a.hora_fim ? `, término previsto às ${a.hora_fim}h` : ''}` },
+  ];
+  const local = r?.ponto_embarque || a.origem;
+  if (local) itens.push({ tipo: 'item', rotulo: 'Local', valor: local });
   return itens;
 }
 
@@ -193,6 +218,7 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
       servico.push({ tipo: 'item', rotulo: 'Valor do city tour', valor: formatarMoeda(a.city_tour.valor) });
     }
   }
+  if (!temTransfer && !temTour) servico.push(...itensOutro(a, r));
   if (pacote) servico.push({ tipo: 'sub', texto: 'Resumo' });
   if (pax) {
     const detalhe = criancas ? ` (${adultos} ${adultos === 1 ? 'adulto' : 'adultos'}, ${criancas} ${criancas === 1 ? 'criança' : 'crianças'})` : '';
@@ -209,20 +235,18 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
     const entrada = Math.round(a.valorCombinado * termos.entrada_pct) / 100;
     pagamento.push({ tipo: 'item', rotulo: `Entrada (${termos.entrada_pct}%)`, valor: formatarMoeda(entrada) });
     pagamento.push({ tipo: 'item', rotulo: `Saldo no dia do serviço (${saldoPct}%)`, valor: formatarMoeda(a.valorCombinado - entrada) });
-    if ((a.adiantamentoPago ?? 0) > 0) {
-      pagamento.push({ tipo: 'item', rotulo: 'Entrada já recebida', valor: formatarMoeda(a.adiantamentoPago!) });
-    }
   }
   pagamento.push({ tipo: 'p', texto: 'A reserva do serviço será considerada confirmada após a identificação do pagamento do valor de entrada.' });
 
   const horaExtra: BlocoContrato[] = [
-    { tipo: 'p', texto: 'Quando o serviço contratado ultrapassar o período previamente acordado, será considerada hora adicional de prestação de serviço, mediante cobrança de:' },
+    { tipo: 'p', texto: 'Quando o serviço contratado ultrapassar o período previamente acordado, será considerada hora adicional de prestação de serviço, mediante cobrança de' +
+      (temTour || temTransfer ? ':' : ' valor a ser acordado entre as partes antes da continuidade do serviço.') },
   ];
   if (temTour) {
     horaExtra.push({ tipo: 'item', rotulo: 'City Tour', valor: `${moedaComExtenso(termos.hora_extra_tour)} por hora extra após o horário acordado de término do serviço.` });
   }
   if (temTransfer) {
-    horaExtra.push({ tipo: 'item', rotulo: 'Transfer de aeroporto', valor: `${moedaComExtenso(termos.hora_extra_transfer)} por hora extra de espera após o horário previsto de chegada, conforme contrato.` });
+    horaExtra.push({ tipo: 'item', rotulo: 'Transfer de aeroporto', valor: `tolerância de 1 (uma) hora de espera após o horário previsto de chegada; a partir daí, ${moedaComExtenso(termos.espera_transfer)} por hora de espera.` });
   }
 
   const criado = a.created_at ? new Date(a.created_at) : new Date();
@@ -289,8 +313,66 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
     ],
     fechamento: 'E, por estarem de acordo com as condições estabelecidas, as partes assinam o presente contrato.',
     localData: `Gramado/RS, ${format(criado, "dd 'de' MMMM 'de' yyyy", { locale: ptBR })}.`,
-    assinaturaContratada: `Assinado eletronicamente pela CONTRATADA em ${format(criado, 'dd/MM/yyyy')}.`,
     cliente: { nome, cpf, telefone },
     aceite,
   };
+}
+
+export function mesmoContrato(a: ContratoDoc, b: ContratoDoc) {
+  const conteudo = (c: ContratoDoc) => JSON.stringify([c.contratada, c.contratante, c.clausulas]);
+  return conteudo(a) === conteudo(b);
+}
+
+export function lerContrato(doc?: string): ContratoDoc | null {
+  if (!doc) return null;
+  try {
+    return JSON.parse(doc) as ContratoDoc;
+  } catch {
+    return null;
+  }
+}
+
+export function aceiteVigente(a: Agendamento, r: QuestionarioResposta | null) {
+  const aceito = lerContrato(r?.contrato_aceito_doc);
+  return !!a.contrato_aceito && !!r?.contrato_aceito_em && !!aceito && mesmoContrato(aceito, montarContrato(a, r));
+}
+
+export function assinarDoc(a: Agendamento, r: QuestionarioResposta, em: string): ContratoDoc {
+  return {
+    ...montarContrato(a, r),
+    assinaturaContratada: `Assinado eletronicamente pela CONTRATADA em ${format(new Date(em), "dd/MM/yyyy 'às' HH:mm")}.`,
+  };
+}
+
+export function nomeCompleto(nome: string) {
+  const partes = nome.trim().split(' ').filter(p => p.length >= 2);
+  return partes.length >= 2;
+}
+
+export function alertasContrato(a: Agendamento, r: QuestionarioResposta): string[] {
+  const alertas: string[] = [];
+  if (layoutTipo(a.tipo) === 'outro' && !a.destino?.trim()) alertas.push('O agendamento está sem a descrição do serviço.');
+  if (!nomeCompleto(r.nome)) alertas.push(`O nome está sem sobrenome: "${r.nome}".`);
+  if (a.adultos && a.adultos !== r.adultos) {
+    alertas.push(`Adultos: o cliente informou ${r.adultos}; no agendamento há ${a.adultos}.`);
+  }
+  if (a.adultos && (a.criancas ?? 0) !== (r.criancas ?? 0)) {
+    alertas.push(`Crianças: o cliente informou ${r.criancas ?? 0}; no agendamento há ${a.criancas ?? 0}.`);
+  }
+  if (a.ida_e_volta && a.voo_volta?.horario && a.hora_volta && a.hora_volta >= a.voo_volta.horario) {
+    alertas.push(`Volta: a saída (${a.hora_volta}) está no horário do voo (${a.voo_volta.horario}) ou depois dele.`);
+  }
+  return alertas;
+}
+
+export function statusContrato(a: Agendamento): { texto: string; cor: string } | null {
+  if (!contratoAplicavel(a) || !a.questionario_respondido) return null;
+  if (a.contrato_assinado) return { texto: 'Contrato assinado', cor: 'bg-emerald-100 text-emerald-700' };
+  if (a.status !== 'agendado' && a.status !== 'confirmado') return null;
+  if (a.questionario_edicao_habilitada) {
+    return { texto: a.contrato_reaceite ? 'Aguardando aceite' : 'Aguardando correção', cor: 'bg-amber-100 text-amber-700' };
+  }
+  return a.contrato_aceito
+    ? { texto: 'Contrato: conferir', cor: 'bg-blue-100 text-blue-700' }
+    : { texto: 'Contrato sem aceite', cor: 'bg-amber-100 text-amber-700' };
 }

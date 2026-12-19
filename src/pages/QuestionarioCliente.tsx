@@ -7,11 +7,11 @@ import {
 } from '@/integrations/firebase/questionario';
 import { generateVoucherPDF } from '@/utils/generateVoucherPDF';
 import { generateContratoPDF } from '@/utils/generateContratoPDF';
-import { contratoAplicavel, montarContrato } from '@/utils/contrato';
+import { contratoAplicavel, lerContrato, montarContrato, nomeCompleto, type ContratoDoc } from '@/utils/contrato';
 import { ContratoView } from '@/components/ContratoView';
 import { LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
 import type { Agendamento, QuestionarioResposta } from '@/integrations/firebase/types';
-import { isTransfer, labelRota, labelOrigem, formatarRota } from '@/utils/financeiro/agendamento';
+import { isTransfer, layoutTipo, labelRota, labelOrigem, formatarRota, montarRota } from '@/utils/financeiro/agendamento';
 import { formatarCPF, validarCPF, mascararCPF } from '@/utils/cpf';
 import { FileDown, FileText, Lock, CheckCircle2, ArrowLeft } from 'lucide-react';
 
@@ -113,6 +113,19 @@ function MiniVoucher({ agendamento: original }: { agendamento: Agendamento }) {
           </>
         )}
 
+        {agendamento.trechos_extras?.map((t, i) => (
+          <div key={i} className="flex flex-col gap-1.5">
+            <div className="flex justify-between items-center">
+              <span className="opacity-60">📍 Trecho adicional</span>
+              <span className="font-medium">{formatDate(t.data)} às {t.hora}</span>
+            </div>
+            <div className="flex justify-between gap-4 pl-4">
+              <span className="opacity-40 shrink-0 text-xs">Rota</span>
+              <span className="text-right text-xs opacity-80">{montarRota(t.origem, t.destino)}</span>
+            </div>
+          </div>
+        ))}
+
         {agendamento.city_tour && (
           <>
             <div className="flex justify-between items-center">
@@ -182,6 +195,7 @@ export default function QuestionarioCliente() {
       const momentos = [`${ag.data}T${ag.hora || '00:00'}`];
       if (ag.ida_e_volta && ag.data_volta) momentos.push(`${ag.data_volta}T${ag.hora_volta || '00:00'}`);
       if (ag.city_tour?.data) momentos.push(`${ag.city_tour.data}T${ag.city_tour.hora || '00:00'}`);
+      ag.trechos_extras?.forEach(t => momentos.push(`${t.data}T${t.hora}`));
       const ultimo = momentos.sort().pop()!;
       if (new Date(`${ultimo}:00`) < new Date()) {
         setExpirado(true); setIsLoading(false); return;
@@ -215,6 +229,10 @@ export default function QuestionarioCliente() {
           mobilidade_reduzida_desc: resp.mobilidade_reduzida_desc ?? '',
           observacoes: resp.observacoes ?? '',
         });
+        if (ag.questionario_edicao_habilitada && ag.contrato_reaceite && contratoAplicavel(ag)
+          && nomeCompleto(resp.nome ?? '') && validarCPF(resp.cpf ?? '')) {
+          setRevisandoContrato(true);
+        }
       } else {
         const a = ag as Agendamento;
         const transfer = isTransfer(a.tipo);
@@ -228,7 +246,7 @@ export default function QuestionarioCliente() {
           num_voo_volta: a.voo_volta?.numero ?? '',
           adultos: a.adultos ?? 1,
           criancas: a.criancas ?? 0,
-          roteiro: !transfer ? (a.destino ?? '') : (a.city_tour?.roteiro ?? ''),
+          roteiro: layoutTipo(a.tipo) === 'passeio' ? (a.destino ?? '') : (a.city_tour?.roteiro ?? ''),
           embarque_tour: a.city_tour?.embarque ?? '',
         });
       }
@@ -245,6 +263,7 @@ export default function QuestionarioCliente() {
     e.preventDefault();
     if (!id || !agendamento) return;
     setErro('');
+    if (!nomeCompleto(form.nome)) { setErro('Informe seu nome completo, com sobrenome.'); return; }
     if (!validarCPF(form.cpf)) { setErro('Informe um CPF válido.'); return; }
     if (contratoAplicavel(agendamento)) {
       setRevisandoContrato(true);
@@ -260,7 +279,10 @@ export default function QuestionarioCliente() {
     setIsSaving(true);
     const dados = {
       agendamento_id: id, owner_id: agendamento.user_id, ...form,
-      ...(aceitouContrato ? { contrato_aceito_em: new Date().toISOString() } : {}),
+      ...(aceitouContrato ? {
+        contrato_aceito_em: new Date().toISOString(),
+        contrato_aceito_doc: JSON.stringify(montarContrato(agendamento, form)),
+      } : {}),
     };
     try {
       await salvarResposta(id, dados, aceitouContrato);
@@ -275,9 +297,9 @@ export default function QuestionarioCliente() {
     }
   }
 
-  async function baixarContrato(ag: Agendamento, resp: QuestionarioResposta | null) {
+  async function baixarContrato(contrato: ContratoDoc) {
     setBaixandoContrato(true);
-    try { await generateContratoPDF(ag, resp); }
+    try { await generateContratoPDF(contrato); }
     finally { setBaixandoContrato(false); }
   }
 
@@ -321,12 +343,19 @@ export default function QuestionarioCliente() {
   const comTour = transfer && !!agendamento.city_tour;
   const temContrato = contratoAplicavel(agendamento);
 
-  const botaoContrato = temContrato && resposta && (
-    <button onClick={() => baixarContrato(agendamento, resposta)} disabled={baixandoContrato}
+  const assinado = enviado ? null : lerContrato(agendamento.contrato_assinado?.doc);
+
+  const botaoContrato = assinado ? (
+    <button onClick={() => baixarContrato(assinado)} disabled={baixandoContrato}
       style={{ background: '#70885f' }} className={`${btnAzul} mb-3`}>
       <FileText size={18} />
       {baixandoContrato ? 'Gerando...' : 'Baixar meu Contrato'}
     </button>
+  ) : temContrato && (enviado || agendamento.contrato_aceito) && (
+    <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 mb-3 text-sm text-blue-800">
+      <p className="font-semibold">Contrato em conferência</p>
+      <p>Vamos conferir os seus dados e enviar o contrato assinado pelo WhatsApp.</p>
+    </div>
   );
 
   if (revisandoContrato && !enviado) {
@@ -334,7 +363,7 @@ export default function QuestionarioCliente() {
       <div className="min-h-screen bg-slate-50 px-4 py-8">
         <div className="max-w-2xl mx-auto flex flex-col gap-4">
           <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-sm text-blue-800">
-            <p className="font-semibold">Último passo: leia o contrato</p>
+            <p className="font-semibold">{agendamento.contrato_reaceite ? 'Contrato atualizado: leia e aceite' : 'Último passo: leia o contrato'}</p>
             <p>Confira os dados do serviço e as condições abaixo. Para concluir, toque em "Li e aceito o contrato" no final da página.</p>
           </div>
           <ContratoView contrato={montarContrato(agendamento, form)} />
@@ -414,7 +443,7 @@ export default function QuestionarioCliente() {
           <div className="bg-white rounded-2xl shadow-sm p-6 text-center mb-4">
             <CheckCircle2 size={48} className="mx-auto mb-3 text-green-500" />
             <h2 className="font-semibold text-slate-800 mb-1">Dados confirmados!</h2>
-            <p className="text-slate-500 text-sm">Seu motorista já recebeu suas informações. Até logo! 🙏</p>
+            <p className="text-slate-500 text-sm">Recebemos suas informações. Até logo! 🙏</p>
           </div>
           <button onClick={() => handleDownload(agendamento, resposta)} disabled={isDownloading}
             style={{ background: '#13324a' }} className={`${btnAzul} mb-3`}>
@@ -444,7 +473,8 @@ export default function QuestionarioCliente() {
 
           <div>
             <label className="block text-xs text-slate-500 mb-1">Nome completo *</label>
-            <input required value={form.nome} onChange={e => set('nome', e.target.value)} className={inputCls} />
+            <input required value={form.nome} onChange={e => set('nome', e.target.value)}
+              placeholder="Nome e sobrenome, como no documento" className={inputCls} />
           </div>
           <div>
             <label className="block text-xs text-slate-500 mb-1">Telefone / WhatsApp *</label>
@@ -507,7 +537,7 @@ export default function QuestionarioCliente() {
             </div>
           )}
 
-          {!transfer && (
+          {layoutTipo(agendamento.tipo) === 'passeio' && (
             <div>
               <label className="block text-xs text-slate-500 mb-1">Roteiro / pontos de interesse</label>
               <textarea value={form.roteiro} rows={3} onChange={e => set('roteiro', e.target.value)}
