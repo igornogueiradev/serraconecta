@@ -12,7 +12,7 @@ import type { Agendamento, LeadVoo, StatusAgendamento, TipoAgendamento, TrechoEx
 
 export type DadosAgendamento = Omit<Agendamento,
   'id' | 'user_id' | 'created_at' | 'questionario_enviado' | 'questionario_respondido' | 'questionario_edicao_habilitada'
-  | 'contrato_termos' | 'contrato_aceito' | 'contrato_reaceite' | 'contrato_assinado'>;
+  | 'contrato_termos' | 'contrato_aceito' | 'contrato_reaceite' | 'contrato_assinado' | 'cliente_sincronizado'>;
 
 const STATUS_OPTIONS: StatusAgendamento[] = ['agendado', 'confirmado', 'concluido', 'cancelado'];
 const VOO_VAZIO = { companhia: '', numero: '', horario: '' };

@@ -20,7 +20,7 @@ interface Props {
 const btn = 'flex items-center justify-center gap-1.5 text-xs font-medium py-2 px-3 rounded-xl disabled:opacity-50';
 const inputCls = 'w-full border border-slate-200 rounded-lg px-2.5 py-2 text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500';
 
-type CampoTexto = 'nome' | 'telefone' | 'cpf' | 'ponto_embarque' | 'num_voo' | 'num_voo_ida' | 'num_voo_volta' | 'horario_voo' | 'horario_voo_ida' | 'horario_voo_volta' | 'embarque_tour' | 'roteiro' | 'observacoes';
+type CampoTexto = 'nome' | 'telefone' | 'telefone_extra' | 'cpf' | 'ponto_embarque' | 'num_voo' | 'num_voo_ida' | 'num_voo_volta' | 'horario_voo' | 'horario_voo_ida' | 'horario_voo_volta' | 'embarque_tour' | 'roteiro' | 'observacoes';
 
 export function ContratoPainel({ agendamento: a, resposta: r, onAlterado }: Props) {
   const { toast } = useToast();
@@ -175,6 +175,7 @@ function FormCorrecao({ agendamento: a, resposta: r, onSalvar, onCancelar }: {
   const todos: [CampoTexto, string][] = [
     ['nome', 'Nome completo'],
     ['telefone', 'Telefone'],
+    ['telefone_extra', 'Outro telefone (opcional)'],
     ['cpf', 'CPF'],
     ...(transfer && a.ida_e_volta
       ? [['num_voo_ida', 'Voo de chegada'], ['horario_voo_ida', 'Horário do voo de chegada'], ['num_voo_volta', 'Voo de volta'], ['horario_voo_volta', 'Horário do voo de volta']] as [CampoTexto, string][]

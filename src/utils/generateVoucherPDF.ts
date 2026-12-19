@@ -46,6 +46,7 @@ function linhasPassageiro(a: Agendamento, r: QuestionarioResposta): [string, str
   const linhas: [string, string][] = [];
   if (r.nome) linhas.push(['Nome', r.nome]);
   if (r.telefone) linhas.push(['Tel.', r.telefone]);
+  if (r.telefone_extra) linhas.push(['Outro tel.', r.telefone_extra]);
   linhas.push(...linhasViagem(a, r));
   linhas.push(['Passag.', formatarPassageiros(r.adultos, r.criancas)]);
   const idades = formatarIdades(r.idades_criancas);

@@ -162,6 +162,7 @@ export interface Agendamento {
   contrato_aceito?: boolean;
   contrato_reaceite?: boolean;
   contrato_assinado?: { em: string; doc: string };
+  cliente_sincronizado?: boolean;
   trechos_extras?: TrechoExtra[];
   status: StatusAgendamento;
   observacao?: string;
@@ -201,6 +202,7 @@ export interface ServicoMotorista {
   hotel?: string;
   cliente_nome?: string;
   cliente_telefone?: string;
+  cliente_telefone_extra?: string;
   passageiros?: string;
   voo?: string;
   bagagens?: string;
@@ -227,6 +229,7 @@ export interface QuestionarioResposta {
   owner_id: string;
   nome: string;
   telefone: string;
+  telefone_extra?: string;
   cpf?: string;
   ponto_embarque?: string;
   num_voo?: string;

@@ -56,13 +56,13 @@ function CardServico({ s }: { s: ServicoMotorista }) {
       {s.observacao_cliente && (
         <p className="text-xs text-slate-500 bg-slate-50 rounded-xl px-3 py-2">Cliente: {s.observacao_cliente}</p>
       )}
-      {s.cliente_telefone && (
-        <a href={linkWhatsApp(s.cliente_telefone, `Olá, ${s.cliente_nome?.split(' ')[0] ?? ''}! Sou o motorista do seu transfer.`)}
+      {[s.cliente_telefone, s.cliente_telefone_extra].filter(Boolean).map((tel, i) => (
+        <a key={i} href={linkWhatsApp(tel, `Olá${i === 0 && s.cliente_nome ? `, ${s.cliente_nome.split(' ')[0]}` : ''}! Sou o motorista do ${i === 0 ? 'seu transfer' : `transfer de ${s.cliente_nome ?? 'vocês'}`}.`)}
           target="_blank" rel="noreferrer"
           className="mt-2 flex items-center justify-center gap-1.5 text-sm text-green-700 bg-green-50 hover:bg-green-100 rounded-xl py-2 font-medium">
-          <Phone size={14} /> {s.cliente_telefone}
+          <Phone size={14} /> {tel}{i > 0 ? ' (outro contato)' : ''}
         </a>
-      )}
+      ))}
     </div>
   );
 }

@@ -4,7 +4,7 @@ import {
 } from 'firebase/firestore';
 import type { Agendamento, QuestionarioResposta } from './types';
 import { saidaIncompativel } from '@/utils/questionario';
-import { aceiteVigente, assinarDoc, contratoAplicavel, mesmoContrato, montarContrato } from '@/utils/contrato';
+import { aceiteVigente, assinarDoc, contratoAplicavel, lerContrato, mesmoContrato, montarContrato } from '@/utils/contrato';
 
 export async function getAgendamentoParaQuestionario(id: string) {
   const snap = await getDoc(doc(db, 'agendamentos', id));
@@ -87,5 +87,21 @@ export async function assinarContrato(a: Agendamento, r: QuestionarioResposta) {
   const em = new Date().toISOString();
   await updateDoc(doc(db, 'agendamentos', a.id!), {
     contrato_assinado: { em, doc: JSON.stringify(assinarDoc(agendamento, resposta, em)) },
+    clienteNome: resposta.nome,
+    clienteTelefone: resposta.telefone,
+    cliente_sincronizado: true,
   });
+}
+
+export async function atualizarClientesAssinados(agendamentos: Agendamento[]): Promise<boolean> {
+  const pendentes = agendamentos.filter(a => a.contrato_assinado && !a.cliente_sincronizado);
+  await Promise.all(pendentes.map(a => {
+    const cliente = lerContrato(a.contrato_assinado!.doc)?.cliente;
+    return updateDoc(doc(db, 'agendamentos', a.id!), {
+      ...(cliente?.nome ? { clienteNome: cliente.nome } : {}),
+      ...(cliente?.telefone ? { clienteTelefone: cliente.telefone } : {}),
+      cliente_sincronizado: true,
+    });
+  }));
+  return pendentes.length > 0;
 }

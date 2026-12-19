@@ -133,6 +133,7 @@ function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefi
       hotel: r?.hotel,
       cliente_nome: r?.nome || a.clienteNome,
       cliente_telefone: r?.telefone || a.clienteTelefone,
+    cliente_telefone_extra: r?.telefone_extra,
       passageiros: r ? passageirosComIdades(r) : formatarPassageiros(a.adultos, a.criancas),
       equipamentos: r ? [
         (r.cadeirinha ?? 0) > 0 ? `${r.cadeirinha} cadeirinha(s)` : '',
@@ -176,6 +177,7 @@ function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefi
     hotel: locais.hotel,
     cliente_nome: r?.nome || a.clienteNome,
     cliente_telefone: r?.telefone || a.clienteTelefone,
+    cliente_telefone_extra: r?.telefone_extra,
     passageiros: r ? passageirosComIdades(r) : formatarPassageiros(a.adultos, a.criancas),
     voo,
     bagagens,

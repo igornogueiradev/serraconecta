@@ -5,7 +5,7 @@ import { FinanceiroLayout } from './FinanceiroLayout';
 import { useAgendamentos } from '@/hooks/financeiro/useAgendamentos';
 import { useUserProfile } from '@/hooks/useUserProfile';
 import { atualizarAgendamento, deletarAgendamento } from '@/integrations/firebase/financeiro';
-import { getRespostaPorAgendamento } from '@/integrations/firebase/questionario';
+import { atualizarClientesAssinados, getRespostaPorAgendamento } from '@/integrations/firebase/questionario';
 import { formatarMoeda, formatarData, LABEL_TIPO_AGENDAMENTO, LABEL_STATUS, COR_STATUS } from '@/utils/financeiro/formatters';
 import { isTransfer, labelRota, labelOrigem, formatarPassageiros, formatarVoo, formatarRota, montarRota, motoristasDoTrecho, temVariosTrechos, valorTransfer, EU, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
 import { useMotoristas } from '@/hooks/useMotoristas';
@@ -121,7 +121,10 @@ export default function Agenda() {
   useEffect(() => {
     if (isLoading) return;
     sincronizarAgendasMotoristas(agendamentos).catch(e => console.error('Agenda dos motoristas:', e));
-  }, [agendamentos, isLoading]);
+    atualizarClientesAssinados(agendamentos)
+      .then(mudou => { if (mudou) refetch(); })
+      .catch(e => console.error('Dados do cliente:', e));
+  }, [agendamentos, isLoading, refetch]);
 
   const idsValidos = (ids: string[]) => {
     const validos = ids.filter(id => id === EU || motoristas.some(m => m.id === id));
@@ -484,6 +487,7 @@ function CardAgendamento({
               </p>
               <Row label="Nome" value={resposta.nome} />
               <Row label="Telefone" value={resposta.telefone} />
+              {resposta.telefone_extra && <Row label="Outro telefone" value={resposta.telefone_extra} />}
               {resposta.cpf && <Row label="CPF" value={resposta.cpf} />}
               {linhasViagem(a, resposta).map(([rotulo, valor], i) => <Row key={i} label={rotulo} value={valor} />)}
               <Row label="Adultos" value={String(resposta.adultos)} />

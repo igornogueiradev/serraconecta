@@ -21,7 +21,7 @@ import { formatarCPF, validarCPF, mascararCPF } from '@/utils/cpf';
 import { FileDown, FileText, Lock, CheckCircle2, ArrowLeft, Minus, Plus } from 'lucide-react';
 
 const VAZIO = {
-  nome: '', telefone: '', cpf: '', ponto_embarque: '',
+  nome: '', telefone: '', telefone_extra: '', cpf: '', ponto_embarque: '',
   hoteis: [] as HotelCidade[],
   num_voo: '', horario_voo: '', voo_pendente: false,
   num_voo_ida: '', horario_voo_ida: '', voo_ida_pendente: false,
@@ -74,6 +74,7 @@ function estadoInicial(a: Agendamento, r: QuestionarioResposta | null): FormStat
     ...comum,
     nome: r.nome ?? '',
     telefone: r.telefone ?? '',
+    telefone_extra: r.telefone_extra ?? '',
     cpf: r.cpf ?? '',
     ponto_embarque: r.ponto_embarque ?? '',
     num_voo: r.num_voo ?? '',
@@ -114,6 +115,7 @@ function dadosDoForm(a: Agendamento, f: FormState): Omit<QuestionarioResposta, '
   return {
     nome: f.nome.trim(),
     telefone: f.telefone.trim(),
+    telefone_extra: f.telefone_extra.trim(),
     cpf: f.cpf,
     hotel: '',
     hoteis,
@@ -509,6 +511,7 @@ export default function QuestionarioCliente() {
             <div className="flex flex-col gap-2 text-sm text-slate-600">
               {resposta?.nome && <Row label="Nome" value={resposta.nome} />}
               {resposta?.telefone && <Row label="Telefone" value={resposta.telefone} />}
+              {resposta?.telefone_extra && <Row label="Outro telefone" value={resposta.telefone_extra} />}
               {resposta?.cpf && <Row label="CPF" value={mascararCPF(resposta.cpf)} />}
               {resposta && linhasViagem(agendamento, resposta).map(([rotulo, valor], i) => <Row key={i} label={rotulo} value={valor} />)}
               <Row label="Adultos" value={String(resposta?.adultos ?? 1)} />
@@ -573,6 +576,10 @@ export default function QuestionarioCliente() {
           </Campo>
           <Campo label="Telefone / WhatsApp *">
             <input required type="tel" value={form.telefone} onChange={e => set('telefone', e.target.value)}
+              placeholder="(00) 00000-0000" className={inputCls} />
+          </Campo>
+          <Campo label="Outro telefone para contato (opcional)" ajuda="De quem viaja com você ou de um familiar, caso não consigamos falar no primeiro.">
+            <input type="tel" value={form.telefone_extra} onChange={e => set('telefone_extra', e.target.value)}
               placeholder="(00) 00000-0000" className={inputCls} />
           </Campo>
           <Campo label="CPF *">

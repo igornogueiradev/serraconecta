@@ -90,6 +90,8 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 - Fluxo: cliente preenche (nome e sobrenome obrigatórios) e aceita → `resposta.contrato_aceito_em` + `contrato_aceito_doc` (cópia do texto aceito) + `agendamento.contrato_aceito` → Igor confere e assina → `agendamento.contrato_assinado { em, doc }`; o PDF assinado usa sempre essa cópia
 - `src/components/ContratoPainel.tsx` (card da Agenda): alertas, assinar, pedir correção, corrigir pelo painel, prévia, enviar. Só assina se o texto atual for igual ao aceito (`aceiteVigente()`); se mudou, pede novo aceite (`contrato_reaceite`)
 - Cliente desenha a assinatura (`src/components/AssinaturaPad.tsx`, obrigatória) → `resposta.assinatura_cliente` (PNG em data URL), copiada para o contrato e o PDF
+- Ao assinar, nome e telefone da resposta vão para `clienteNome`/`clienteTelefone` (`cliente_sincronizado`); `atualizarClientesAssinados()` faz isso uma vez nos já assinados
+- `resposta.telefone_extra`: segundo contato opcional (Agenda, voucher e agenda do motorista)
 - Voucher e contrato só aparecem para o cliente depois de `contrato_assinado`
 - Saída no horário do voo ou depois dele: `saidaIncompativel()`; o formulário não salva, o contrato usa voo − 4h40 (`comSaidaAjustada()`) e o painel só assina depois de "Usar saída às ..."
 - Regras: cliente só grava a resposta antes de responder ou com `questionario_edicao_habilitada`
