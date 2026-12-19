@@ -1,7 +1,8 @@
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { extraComoTransfer, formatarPassageiros, formatarRota, layoutTipo, montarRota, trechoExtra, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
-import type { Agendamento, AgendamentoCityTour, QuestionarioResposta, TrechoExtra } from '@/integrations/firebase/types';
+import { extraComoTransfer, formatarPassageiros, formatarRota, layoutTipo, separarRota, trechoExtra, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
+import { etapasViagem, locaisDoTrecho, vooInformado } from '@/utils/questionario';
+import type { Agendamento, QuestionarioResposta } from '@/integrations/firebase/types';
 
 export function generateWhatsAppLink(
   phoneNumber: string,
@@ -153,35 +154,21 @@ function formatarDataBR(data: string): string {
   return `${dia}/${mes}/${ano}`;
 }
 
-export function generateQuestionarioWhatsApp(agendamento: {
-  id: string;
-  clienteNome?: string;
-  data: string;
-  hora: string;
-  ida_e_volta?: boolean;
-  data_volta?: string;
-  hora_volta?: string;
-  city_tour?: AgendamentoCityTour;
-  trechos_extras?: TrechoExtra[];
-}): string {
-  const link = generateQuestionarioLink(agendamento.id);
+export function generateQuestionarioWhatsApp(agendamento: Agendamento): string {
+  const link = generateQuestionarioLink(agendamento.id!);
   const primeiroNome = agendamento.clienteNome?.split(' ')[0];
   const saudacao = primeiroNome ? `Olá, ${primeiroNome}!` : 'Olá!';
 
-  const detalhes = agendamento.ida_e_volta && agendamento.data_volta && agendamento.hora_volta
-    ? `🛬 *Chegada (IN):* ${formatarDataBR(agendamento.data)} às ${agendamento.hora}\n` +
-      `🛫 *Saída (OUT):* ${formatarDataBR(agendamento.data_volta)} às ${agendamento.hora_volta}`
-    : `*${formatarDataBR(agendamento.data)} às ${agendamento.hora}*`;
-  const t = agendamento.city_tour;
-  const extras = (agendamento.trechos_extras ?? [])
-    .map(e => `\n📍 *${montarRota(e.origem, e.destino)}:* ${formatarDataBR(e.data)} às ${e.hora}`)
-    .join('');
-  const tour = extras + (t ? `\n🗺️ *City Tour:* ${formatarDataBR(t.data)}${t.hora ? ` às ${t.hora}` : ''}` : '');
+  const quando = (data: string, hora?: string) => `${formatarDataBR(data)}${hora ? ` às ${hora}` : ''}`;
+  const etapas = etapasViagem(agendamento);
+  const detalhes = etapas.length > 1
+    ? etapas.map(e => `${e.emoji} *${e.titulo}:* ${quando(e.data, e.hora)}${e.texto ? `\n     ${e.texto}` : ''}`).join('\n')
+    : `*${quando(agendamento.data, agendamento.hora)}*`;
 
   const message =
     `${saudacao} 👋\n\n` +
     `Para confirmarmos os detalhes do seu transporte, pedimos que preencha o formulário abaixo:\n\n` +
-    `${detalhes}${tour}\n\n` +
+    `${detalhes}\n\n` +
     `${link}\n\n` +
     `Por favor, preencha com o *nome completo* e confira a quantidade de passageiros. Ao final, você lê e aceita o *contrato*. Depois de conferirmos os dados, enviamos o contrato assinado. 🎫\n\n` +
     `Obrigado! 🙏`;
@@ -229,7 +216,7 @@ export function mensagemConfirmacao(
   const extra = trechoExtra(a, leg);
   if (extra) {
     return mensagemConfirmacao(
-      extraComoTransfer(a, extra), undefined, r && { ...r, num_voo: undefined }, assinatura,
+      extraComoTransfer(a, extra), undefined, r && { ...r, num_voo: undefined, horario_voo: undefined }, assinatura,
     );
   }
   const volta = leg === 'volta';
@@ -253,15 +240,19 @@ export function mensagemConfirmacao(
     servico = volta ? 'seu transfer de volta' : a.ida_e_volta ? 'seu transfer de chegada' : 'seu transfer';
     const rota = formatarRota(volta ? a.destino_volta : a.destino);
     if (rota) linhas.push(`📍 ${rota}`);
-    const voo = volta ? a.voo_volta : a.voo_ida;
-    const numeroCliente = r ? (a.ida_e_volta ? (volta ? r.num_voo_volta : r.num_voo_ida) : r.num_voo) : undefined;
-    const numero = numeroCliente || voo?.numero;
-    const ident = [voo?.companhia, numero].filter(Boolean).join(' ');
-    if (ident || voo?.horario) {
+    if (r?.hoteis?.length) {
+      const [origem, destino] = volta ? separarRota(a.destino_volta, a.origem_volta) : separarRota(a.destino, a.origem);
+      const locais = locaisDoTrecho(r, origem, destino);
+      if (locais.embarque) linhas.push(`🏨 Embarque: ${locais.embarque}`);
+      if (locais.hotel) linhas.push(`🏨 Destino: ${locais.hotel}`);
+    }
+    const voo = vooInformado(a, r, volta);
+    const ident = [voo.companhia, voo.numero].filter(Boolean).join(' ');
+    if (ident || voo.horario) {
       const chegada = !volta && (!!a.ida_e_volta || a.direcao === 'in');
       const partida = volta || (!a.ida_e_volta && a.direcao === 'out');
       const rotulo = chegada ? 'chegada' : partida ? 'partida' : 'horário';
-      linhas.push(`✈️ Voo ${[ident, voo?.horario ? `${rotulo} ${voo.horario}` : ''].filter(Boolean).join(', ')}`);
+      linhas.push(`✈️ Voo ${[ident, voo.horario ? `${rotulo} ${voo.horario}` : ''].filter(Boolean).join(', ')}`);
     }
     fecho = 'Está tudo certo? Se houve alguma alteração no voo ou no horário, me avise por aqui.';
   } else if (layout === 'passeio') {

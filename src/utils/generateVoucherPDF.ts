@@ -1,7 +1,8 @@
 import { jsPDF } from 'jspdf';
-import type { Agendamento, UserProfile, QuestionarioResposta, TrechoExtra } from '@/integrations/firebase/types';
-import { LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
-import { isTransfer, labelRota, labelOrigem, formatarRota, montarRota } from '@/utils/financeiro/agendamento';
+import type { Agendamento, UserProfile, QuestionarioResposta } from '@/integrations/firebase/types';
+import { formatarMoeda, LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
+import { isTransfer, labelRota, labelOrigem, formatarPassageiros, formatarRota } from '@/utils/financeiro/agendamento';
+import { etapasViagem, formatarIdades, linhasViagem } from '@/utils/questionario';
 import { pdfTexto } from '@/utils/pdfTexto';
 
 const VERDE = [112, 136, 95] as const;
@@ -14,7 +15,7 @@ function formatDate(dateStr: string): string {
 }
 
 function fmtMoeda(v: number): string {
-  return `R$ ${v.toFixed(2).replace('.', ',')}`;
+  return pdfTexto(formatarMoeda(v));
 }
 
 function loadLogoZoomed(url: string, sizePx: number): Promise<string> {
@@ -37,121 +38,40 @@ function loadLogoZoomed(url: string, sizePx: number): Promise<string> {
   });
 }
 
-// Estima quantas linhas de texto uma string vai ocupar
-function estimateLines(text: string, maxWidth: number, charsPerMm = 0.55): number {
-  const charsPerLine = Math.floor(maxWidth / charsPerMm / 9); // font size ~9
-  return Math.max(1, Math.ceil(text.length / charsPerLine));
+function horaComTermino(hora: string, fim?: string) {
+  return fim ? `${hora} às ${fim}` : hora;
 }
 
-function horaComTermino(a: Agendamento) {
-  return a.hora_fim ? `${a.hora} às ${a.hora_fim}` : a.hora;
+function linhasPassageiro(a: Agendamento, r: QuestionarioResposta): [string, string][] {
+  const linhas: [string, string][] = [];
+  if (r.nome) linhas.push(['Nome', r.nome]);
+  if (r.telefone) linhas.push(['Tel.', r.telefone]);
+  linhas.push(...linhasViagem(a, r));
+  linhas.push(['Passag.', formatarPassageiros(r.adultos, r.criancas)]);
+  const idades = formatarIdades(r.idades_criancas);
+  if (idades) linhas.push(['Idades', idades]);
+  if ((r.cadeirinha ?? 0) > 0) linhas.push(['Cadeirinha', `${r.cadeirinha} (motorista fornece)`]);
+  if ((r.elevacao ?? 0) > 0) linhas.push(['Elevação', `${r.elevacao} (motorista fornece)`]);
+  const bagagens = [
+    (r.bagagens_23kg ?? 0) > 0 ? `${r.bagagens_23kg}×23kg` : '',
+    (r.bagagens_10kg ?? 0) > 0 ? `${r.bagagens_10kg}×10kg` : '',
+    (r.bolsas ?? 0) > 0 ? `${r.bolsas} bolsa(s)` : '',
+  ].filter(Boolean);
+  if (bagagens.length) linhas.push(['Bag.', bagagens.join(' | ')]);
+  if (r.item_volumoso) linhas.push(['Volumoso', r.item_volumoso_desc || 'Sim']);
+  if (r.mobilidade_reduzida) linhas.push(['Mobilidade', r.mobilidade_reduzida_desc || 'Necessita atenção']);
+  if (r.embarque_tour) linhas.push(['Emb. do tour', r.embarque_tour]);
+  if (r.roteiro) linhas.push(['Roteiro', r.roteiro]);
+  if (r.observacoes) linhas.push(['Obs.', r.observacoes]);
+  return linhas;
 }
 
-function mostraOrigem(a: Agendamento) {
-  return !!a.origem && !isTransfer(a.tipo);
-}
-
-function linhasExtra(t: TrechoExtra): [string, string][] {
-  return [['Data', formatDate(t.data)], ['Hora', t.hora], ['Rota', montarRota(t.origem, t.destino)]];
-}
-
-function linhasTour(a: Agendamento): [string, string][] {
-  const t = a.city_tour;
-  if (!t) return [];
-  const rows: [string, string][] = [['Data', formatDate(t.data)]];
-  if (t.hora) rows.push(['Hora', t.hora_fim ? `${t.hora} às ${t.hora_fim}` : t.hora]);
-  if (t.roteiro) rows.push(['Roteiro', t.roteiro]);
-  if (t.embarque) rows.push(['Embarque', t.embarque]);
-  return rows;
-}
-
-function calcDocHeight(
-  agendamento: Agendamento,
-  resposta?: QuestionarioResposta | null,
-): number {
-  const valueX = 42;
-  const textW = W - valueX - 8;
-
-  let y = 53; // após header + título + linha
-
-  // Linhas de detalhe
-  const rows: [string, string][] = [
-    ['Tipo', LABEL_TIPO_AGENDAMENTO[agendamento.tipo]],
-  ];
-  if (agendamento.clienteNome) rows.push(['Cliente', agendamento.clienteNome]);
-
-  if (agendamento.ida_e_volta) {
-    y += 5; // label IN
-    rows.push(['Data ida', formatDate(agendamento.data)]);
-    rows.push(['Hora ida', agendamento.hora]);
-    if (agendamento.destino) rows.push(['Rota ida', agendamento.destino]);
-    y += 5; // label OUT
-    if (agendamento.data_volta) rows.push(['Data volta', formatDate(agendamento.data_volta)]);
-    if (agendamento.hora_volta) rows.push(['Hora volta', agendamento.hora_volta]);
-    if (agendamento.destino_volta) rows.push(['Rota volta', agendamento.destino_volta]);
-  } else {
-    rows.push(['Data', formatDate(agendamento.data)]);
-    rows.push(['Hora', horaComTermino(agendamento)]);
-    if (agendamento.destino) rows.push([labelRota(agendamento.tipo), agendamento.destino]);
-    if (mostraOrigem(agendamento)) rows.push([labelOrigem(agendamento.tipo), agendamento.origem!]);
+async function carregarLogo() {
+  try {
+    return await loadLogoZoomed('/LOGO.png', 200);
+  } catch {
+    return null;
   }
-
-  for (const t of agendamento.trechos_extras ?? []) {
-    y += 5;
-    rows.push(...linhasExtra(t));
-  }
-
-  if (agendamento.city_tour) {
-    y += 5;
-    rows.push(...linhasTour(agendamento));
-  }
-
-  if (agendamento.observacao) rows.push(['Obs.', agendamento.observacao]);
-
-  for (const [, value] of rows) {
-    const lines = estimateLines(value, textW);
-    y += lines * 5 + 2;
-  }
-
-  // Financeiro
-  if (agendamento.valorCombinado) {
-    y += 2 + 1 + 5; // linha + espaço
-    y += 6; // valor total
-    if ((agendamento.adiantamentoPago ?? 0) > 0) {
-      y += 6; // adiantamento
-      y += 10; // saldo caixa
-    }
-  }
-
-  // Passageiro
-  if (resposta) {
-    y += 3 + 1 + 5; // linha + header
-    y += 5; // título seção
-
-    const pRows: string[] = [];
-    if (resposta.nome)           pRows.push(resposta.nome);
-    if (resposta.telefone)       pRows.push(resposta.telefone);
-    if (agendamento.ida_e_volta) {
-      if (resposta.hotel)        pRows.push(resposta.hotel);
-      if (resposta.num_voo_ida)  pRows.push(resposta.num_voo_ida);
-      if (resposta.num_voo_volta) pRows.push(resposta.num_voo_volta);
-    } else {
-      if (resposta.num_voo)        pRows.push(resposta.num_voo);
-      if (resposta.ponto_embarque) pRows.push(resposta.ponto_embarque);
-    }
-    pRows.push('1 adulto(s)'); // passageiros
-    if ((resposta.bagagens_23kg ?? 0) + (resposta.bagagens_10kg ?? 0) + (resposta.bolsas ?? 0) > 0)
-      pRows.push('bagagens');
-    if (resposta.item_volumoso)  pRows.push(resposta.item_volumoso_desc || 'Sim');
-    if (resposta.observacoes)    pRows.push(resposta.observacoes);
-
-    for (const value of pRows) {
-      const lines = estimateLines(value, textW, 0.5);
-      y += lines * 4.5 + 1.5;
-    }
-  }
-
-  return y + 16; // espaço para o rodapé
 }
 
 export async function generateVoucherPDF(
@@ -159,11 +79,25 @@ export async function generateVoucherPDF(
   profile: (UserProfile & { user_id?: string }) | null,
   resposta?: QuestionarioResposta | null,
 ): Promise<void> {
-  agendamento = { ...agendamento, destino: formatarRota(agendamento.destino), destino_volta: formatarRota(agendamento.destino_volta) };
-  const H = calcDocHeight(agendamento, resposta);
-  const doc = new jsPDF({ unit: 'mm', format: [W, H], orientation: 'portrait' });
+  const logo = await carregarLogo();
   const code = `SC-${(agendamento.id ?? 'XXXXXXXX').slice(0, 8).toUpperCase()}`;
+  const novoDoc = (altura: number) => new jsPDF({ unit: 'mm', format: [W, altura], orientation: 'portrait' });
+  const fim = desenharVoucher(novoDoc(3000), 3000, code, logo, agendamento, profile, resposta);
+  const altura = Math.max(W + 1, fim + 12);
+  const doc = novoDoc(altura);
+  desenharVoucher(doc, altura, code, logo, agendamento, profile, resposta);
+  doc.save(`voucher-${code}.pdf`);
+}
 
+function desenharVoucher(
+  doc: jsPDF,
+  H: number,
+  code: string,
+  logo: string | null,
+  agendamento: Agendamento,
+  profile: (UserProfile & { user_id?: string }) | null,
+  resposta?: QuestionarioResposta | null,
+): number {
   // Fundo
   doc.setFillColor(245, 247, 250);
   doc.rect(0, 0, W, H, 'F');
@@ -175,12 +109,8 @@ export async function generateVoucherPDF(
   doc.rect(0, 26, W, 2, 'F');
 
   // Logo
-  let logoLoaded = false;
-  try {
-    const dataUrl = await loadLogoZoomed('/LOGO.png', 200);
-    doc.addImage(dataUrl, 'PNG', 4, 3, 20, 20);
-    logoLoaded = true;
-  } catch { /* sem logo */ }
+  const logoLoaded = !!logo;
+  if (logo) doc.addImage(logo, 'PNG', 4, 3, 20, 20);
 
   const agencyLabel = profile?.agency_name || profile?.full_name || 'Meu Executivo Gramado';
   doc.setTextColor(255, 255, 255);
@@ -236,37 +166,23 @@ export async function generateVoucherPDF(
     y += 5;
   }
 
-  function desenharExtras() {
-    for (const t of agendamento.trechos_extras ?? []) {
-      drawLegLabel('TRECHO ADICIONAL');
-      for (const [label, value] of linhasExtra(t)) drawRow(label, value);
-    }
-  }
-
   drawRow('Tipo', `${LABEL_TIPO_AGENDAMENTO[agendamento.tipo]}${agendamento.city_tour ? ' + City Tour' : ''}`);
   if (agendamento.clienteNome) drawRow('Cliente', agendamento.clienteNome);
 
-  if (agendamento.ida_e_volta) {
-    drawLegLabel('IN');
-    drawRow('Data', formatDate(agendamento.data));
-    drawRow('Hora', agendamento.hora);
-    if (agendamento.destino) drawRow('Rota', agendamento.destino);
-    desenharExtras();
-    drawLegLabel('OUT');
-    if (agendamento.data_volta) drawRow('Data', formatDate(agendamento.data_volta));
-    if (agendamento.hora_volta) drawRow('Hora', agendamento.hora_volta);
-    if (agendamento.destino_volta) drawRow('Rota', agendamento.destino_volta);
+  const etapas = etapasViagem(agendamento);
+  if (etapas.length > 1) {
+    for (const e of etapas) {
+      drawLegLabel(e.titulo.toUpperCase());
+      drawRow('Data', formatDate(e.data));
+      if (e.hora) drawRow('Hora', horaComTermino(e.hora, e.hora_fim));
+      if (e.texto) drawRow(e.rotulo, e.texto);
+      if (e.embarque && !resposta?.embarque_tour) drawRow('Embarque', e.embarque);
+    }
   } else {
     drawRow('Data', formatDate(agendamento.data));
-    drawRow('Hora', horaComTermino(agendamento));
-    if (agendamento.destino) drawRow(labelRota(agendamento.tipo), agendamento.destino);
-    if (mostraOrigem(agendamento)) drawRow(labelOrigem(agendamento.tipo), agendamento.origem!);
-    desenharExtras();
-  }
-
-  if (agendamento.city_tour) {
-    drawLegLabel('CITY TOUR');
-    for (const [label, value] of linhasTour(agendamento)) drawRow(label, value);
+    drawRow('Hora', horaComTermino(agendamento.hora, agendamento.hora_fim));
+    if (agendamento.destino) drawRow(labelRota(agendamento.tipo), formatarRota(agendamento.destino)!);
+    if (agendamento.origem && !isTransfer(agendamento.tipo)) drawRow(labelOrigem(agendamento.tipo), agendamento.origem);
   }
 
   if (agendamento.observacao) drawRow('Obs.', agendamento.observacao);
@@ -326,37 +242,8 @@ export async function generateVoucherPDF(
     doc.text('Dados do Passageiro', 10, y);
     y += 5;
 
-    const pRows: [string, string][] = [];
-    if (resposta.nome)           pRows.push(['Nome', resposta.nome]);
-    if (resposta.telefone)       pRows.push(['Tel.', resposta.telefone]);
-    if (agendamento.ida_e_volta) {
-      if (resposta.hotel)         pRows.push(['Hotel', resposta.hotel]);
-      if (resposta.num_voo_ida)   pRows.push(['Voo (IN)', resposta.num_voo_ida]);
-      if (resposta.num_voo_volta) pRows.push(['Voo (OUT)', resposta.num_voo_volta]);
-    } else {
-      if (resposta.num_voo)        pRows.push(['Voo', resposta.num_voo]);
-      if (resposta.ponto_embarque) pRows.push(['Embarque', resposta.ponto_embarque]);
-    }
-
-    const paxParts = [`${resposta.adultos} adulto(s)`];
-    if ((resposta.criancas ?? 0) > 0) paxParts.push(`${resposta.criancas} criança(s)`);
-    pRows.push(['Passag.', paxParts.join(', ')]);
-    if ((resposta.cadeirinha ?? 0) > 0) pRows.push(['Cadeirinha', `${resposta.cadeirinha} (motorista fornece)`]);
-    if ((resposta.elevacao ?? 0) > 0)   pRows.push(['Elevação', `${resposta.elevacao} (motorista fornece)`]);
-
-    const bagParts: string[] = [];
-    if ((resposta.bagagens_23kg ?? 0) > 0) bagParts.push(`${resposta.bagagens_23kg}×23kg`);
-    if ((resposta.bagagens_10kg ?? 0) > 0) bagParts.push(`${resposta.bagagens_10kg}×10kg`);
-    if ((resposta.bolsas ?? 0) > 0)        bagParts.push(`${resposta.bolsas} bolsa(s)`);
-    if (bagParts.length) pRows.push(['Bag.', bagParts.join(' | ')]);
-
-    if (resposta.item_volumoso)       pRows.push(['Volumoso', resposta.item_volumoso_desc || 'Sim']);
-    if (resposta.mobilidade_reduzida) pRows.push(['Mobilidade', resposta.mobilidade_reduzida_desc || 'Necessita atenção']);
-    if (resposta.roteiro)             pRows.push(['Roteiro', resposta.roteiro]);
-    if (resposta.observacoes)         pRows.push(['Obs.', resposta.observacoes]);
-
     doc.setFontSize(8.5);
-    for (const [label, value] of pRows) {
+    for (const [label, value] of linhasPassageiro(agendamento, resposta)) {
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(100, 100, 100);
       doc.text(label, 10, y);
@@ -379,5 +266,5 @@ export async function generateVoucherPDF(
   doc.setFont('helvetica', 'normal');
   doc.text('meuexecutivogramado.com.br  ·  (54) 99243-6396', W / 2, footerY + 6, { align: 'center' });
 
-  doc.save(`voucher-${code}.pdf`);
+  return y;
 }

@@ -95,6 +95,11 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 - `trechos_extras[] { data, hora, origem, destino, motoristas? }` no Transfer (ex.: POA → Nova Petrópolis → Gramado → POA); cada um vira trecho `extra-N` na Agenda, agenda do motorista, voucher, questionário, contrato e "Confirmar com cliente". Valor incluído no valor do transfer
 - Saída da volta é manual, com sugestão (botão "Usar") de voo − 4h40
 
+### Questionário por etapas da viagem (dez/2026)
+- Regras em `src/utils/questionario.ts`: `etapasViagem()` (ordem cronológica, usada no questionário, voucher e WhatsApp), `cidadesHospedagem()`, `cidadeDoTour()`, `vooInformado()` (dado do cliente, senão o do agendamento), `equipamentosSugeridos()` (< 4 anos cadeirinha; 4 a 7 assento)
+- Resposta: `hoteis[] { cidade, hotel }` (substitui `hotel`, lido só em respostas antigas), `horario_voo*`, `voo*_pendente`, `idades_criancas[]` (0 = menos de 1 ano), `atencao[]` + `atencao_detalhe` (geram `item_volumoso*` e `mobilidade_reduzida*`)
+- `agendamento.entrada_combinada` (R$): se preenchida, o contrato usa esse valor no lugar do percentual (`entradaDoContrato()`)
+
 ### Parcerias (dez/2026)
 - `parcerias/{id}` (nome, telefone?, informacoes? em texto livre) — parques, lojas etc. com comissão por indicação; só o dono lê/escreve
 - `src/pages/ParceriasPage.tsx` (`/parcerias`): busca por nome (ignora acento/maiúscula), ordem alfabética; CRUD em `src/integrations/firebase/parcerias.ts`

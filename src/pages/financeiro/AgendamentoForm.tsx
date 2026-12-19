@@ -4,6 +4,8 @@ import { format } from 'date-fns';
 import { useMotoristas } from '@/hooks/useMotoristas';
 import { LABEL_TIPO_AGENDAMENTO, LABEL_STATUS } from '@/utils/financeiro/formatters';
 import { TIPOS_AGENDAMENTO, ROTEIROS, EU, layoutTipo, montarRota, separarRota, motoristasDoTrecho, horaSaidaParaVoo, valorTransfer } from '@/utils/financeiro/agendamento';
+import { entradaDoContrato } from '@/utils/contrato';
+import { useUserProfile } from '@/hooks/useUserProfile';
 import { formatarMoeda } from '@/utils/financeiro/formatters';
 import type { Agendamento, LeadVoo, StatusAgendamento, TipoAgendamento, TrechoExtra } from '@/integrations/firebase/types';
 
@@ -85,6 +87,8 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
   const [valorTour, setValorTour] = useState(tourInicial?.valor ? String(tourInicial.valor) : '');
   const [extras, setExtras] = useState<TrechoExtra[]>(inicial.trechos_extras ?? []);
   const { motoristas } = useMotoristas();
+  const { profile } = useUserProfile();
+  const termosPerfil = profile?.contrato;
   const [vooIda, setVooIda] = useState({ ...VOO_VAZIO, ...inicial.voo_ida });
   const [vooVolta, setVooVolta] = useState({ ...VOO_VAZIO, ...inicial.voo_volta });
   const [valorCombinado, setValorCombinado] = useState(() => {
@@ -92,6 +96,7 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
     return v ? String(v) : '';
   });
   const [adiantamentoPago, setAdiantamentoPago] = useState(inicial.adiantamentoPago ? String(inicial.adiantamentoPago) : '');
+  const [entradaCombinada, setEntradaCombinada] = useState(inicial.entrada_combinada ? String(inicial.entrada_combinada) : '');
   const [observacao, setObservacao] = useState(inicial.observacao ?? '');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
@@ -105,6 +110,11 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
   const comTour = layout === 'transfer' && incluirTour;
   const numero = (v: string) => (v ? parseFloat(v) || 0 : 0);
   const valorTotal = numero(valorCombinado) + (comTour ? numero(valorTour) : 0);
+  const entradaContrato = entradaDoContrato({
+    valorCombinado: valorTotal, entrada_combinada: numero(entradaCombinada) || undefined, contrato_termos: inicial.contrato_termos ?? termosPerfil,
+  });
+  const pago = numero(adiantamentoPago);
+  const entradaDiferente = valorTotal > 0 && pago > 0 && pago < valorTotal && Math.abs(pago - entradaContrato.valor) >= 0.01;
 
   function marcarTour(marcado: boolean) {
     setIncluirTour(marcado);
@@ -207,6 +217,8 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
     if (tour && !tourData) { setErro('Informe a data do city tour.'); return; }
     if (tour && !tourHora) { setErro('Informe o horário de início do city tour.'); return; }
 
+    if (entradaCombinada && numero(entradaCombinada) > valorTotal) { setErro('A entrada combinada não pode ser maior que o valor total.'); return; }
+
     const dados: DadosAgendamento = {
       tipo, status, data, hora,
       clienteNome: clienteNome.trim() || undefined,
@@ -246,6 +258,7 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
         : undefined,
       motoristas_tour: tour && !soEu(motoristasTour) ? motoristasTour : undefined,
       valorCombinado: valorCombinado || (tour && valorTour) ? numero(valorCombinado) + (tour ? numero(valorTour) : 0) : undefined,
+      entrada_combinada: numero(entradaCombinada) || undefined,
       adiantamentoPago: adiantamentoPago ? parseFloat(adiantamentoPago) : undefined,
       observacao: observacao.trim() || undefined,
     };
@@ -564,12 +577,33 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
             </div>
           </>
         )}
+        <Campo label="Entrada combinada (opcional, sai no contrato)">
+          <div className="flex items-center gap-2">
+            <span className="text-slate-400 text-sm">R$</span>
+            <input type="number" inputMode="decimal" value={entradaCombinada}
+              placeholder={valorTotal ? entradaContrato.valor.toFixed(2).replace('.', ',') : '0,00'}
+              onChange={e => setEntradaCombinada(e.target.value)} className={inputCls} />
+          </div>
+          {valorTotal > 0 && (
+            <p className="text-xs text-slate-500">
+              No contrato: entrada de {formatarMoeda(entradaContrato.valor)}{entradaContrato.combinada ? '' : ' (percentual padrão)'} e saldo de {formatarMoeda(entradaContrato.saldo)}.
+            </p>
+          )}
+        </Campo>
         <Campo label="Adiantamento pago (opcional)">
           <div className="flex items-center gap-2">
             <span className="text-slate-400 text-sm">R$</span>
             <input type="number" inputMode="decimal" placeholder="0,00" value={adiantamentoPago}
               onChange={e => setAdiantamentoPago(e.target.value)} className={inputCls} />
           </div>
+          {entradaDiferente && (
+            <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs text-amber-800">
+              <span>O valor pago é diferente da entrada do contrato.</span>
+              <button type="button" onClick={() => setEntradaCombinada(adiantamentoPago)} className="bg-amber-600 text-white font-medium rounded-lg px-3 py-1.5 shrink-0">
+                Usar {formatarMoeda(pago)}
+              </button>
+            </div>
+          )}
         </Campo>
       </div>
 

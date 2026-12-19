@@ -4,6 +4,7 @@ import type { Agendamento, ContratoTermos, LeadVoo, QuestionarioResposta } from 
 import { formatarMoeda } from '@/utils/financeiro/formatters';
 import { formatarRota, horaSaidaParaVoo, isTransfer, layoutTipo, montarRota, separarRota, valorTransfer } from '@/utils/financeiro/agendamento';
 import { formatarCPF } from '@/utils/cpf';
+import { cidadesHospedagem, buscarHotel, equipamentosSugeridos, hospedagens, vooInformado } from '@/utils/questionario';
 
 export const CONTRATADA = {
   razao_social: 'Thayná Dantas de Araújo – ME',
@@ -22,6 +23,13 @@ export const TERMOS_PADRAO: ContratoTermos = {
 
 export function termosDoAgendamento(a: Partial<Agendamento>): ContratoTermos {
   return { ...TERMOS_PADRAO, ...a.contrato_termos };
+}
+
+export function entradaDoContrato(a: Partial<Agendamento>) {
+  const total = a.valorCombinado ?? 0;
+  const combinada = !!total && a.entrada_combinada !== undefined;
+  const valor = combinada ? a.entrada_combinada! : Math.round(total * termosDoAgendamento(a).entrada_pct) / 100;
+  return { combinada, valor, saldo: total - valor };
 }
 
 export function contratoAplicavel(a: Partial<Agendamento>) {
@@ -104,11 +112,11 @@ export interface ContratoDoc {
 }
 
 export type DadosCliente = Pick<QuestionarioResposta, 'nome' | 'telefone' | 'cpf' | 'adultos' | 'criancas'>
-  & Partial<Pick<QuestionarioResposta, 'hotel' | 'ponto_embarque' | 'embarque_tour' | 'roteiro' | 'num_voo' | 'num_voo_ida' | 'num_voo_volta' | 'contrato_aceito_em'>>;
+  & Partial<Pick<QuestionarioResposta, 'hotel' | 'ponto_embarque' | 'embarque_tour' | 'roteiro' | 'num_voo' | 'num_voo_ida' | 'num_voo_volta'
+    | 'hoteis' | 'horario_voo' | 'horario_voo_ida' | 'horario_voo_volta' | 'contrato_aceito_em'>>;
 
-function textoVoo(voo: LeadVoo | undefined, numeroCliente?: string) {
-  const numero = numeroCliente || voo?.numero;
-  const partes = [[voo?.companhia, numero].filter(Boolean).join(' '), voo?.horario ? `às ${voo.horario}h` : ''].filter(Boolean);
+function textoVoo(voo: LeadVoo) {
+  const partes = [[voo.companhia, voo.numero].filter(Boolean).join(' '), voo.horario ? `às ${voo.horario}h` : ''].filter(Boolean);
   return partes.length ? `voo ${partes.join(' ')}` : '';
 }
 
@@ -127,12 +135,13 @@ function itensTransfer(a: Agendamento, r: DadosCliente | null): BlocoContrato[] 
   itens.push({ tipo: 'item', rotulo: 'Tipo de serviço', valor: `Traslado ${percurso}` });
 
   const partida = !a.ida_e_volta && a.direcao === 'out';
-  const vooIda = textoVoo(a.voo_ida, a.ida_e_volta ? r?.num_voo_ida : r?.num_voo);
+  const dadosIda = vooInformado(a, r);
+  const vooIda = textoVoo(dadosIda);
   if (partida) {
     itens.push({
       tipo: 'item', rotulo: 'Data e horário',
       valor: `${dataBR(a.data)} — saída${origem ? ` de ${origem}` : ''} às ${a.hora}h` +
-        detalheSaida(vooIda, a.hora, a.voo_ida?.horario),
+        detalheSaida(vooIda, a.hora, dadosIda.horario),
     });
   } else {
     itens.push({
@@ -151,18 +160,20 @@ function itensTransfer(a: Agendamento, r: DadosCliente | null): BlocoContrato[] 
   if (a.ida_e_volta && a.data_volta) {
     const [origemVolta] = separarRota(a.destino_volta, a.origem_volta);
     const saidaDe = origemVolta || destino;
-    const vooVolta = textoVoo(a.voo_volta, r?.num_voo_volta);
+    const dadosVolta = vooInformado(a, r, true);
+    const vooVolta = textoVoo(dadosVolta);
     itens.push({
       tipo: 'item', rotulo: 'Data e horário da volta',
       valor: `${dataBR(a.data_volta)} — saída${saidaDe ? ` de ${saidaDe}` : ''} às ${a.hora_volta}h` +
-        detalheSaida(vooVolta, a.hora_volta, a.voo_volta?.horario),
+        detalheSaida(vooVolta, a.hora_volta, dadosVolta.horario),
     });
   }
 
   if (origem) itens.push({ tipo: 'item', rotulo: 'Local de embarque', valor: origem });
   if (destino) itens.push({ tipo: 'item', rotulo: 'Local de destino', valor: destino });
   if (a.ida_e_volta && a.destino_volta) itens.push({ tipo: 'item', rotulo: 'Trajeto da volta', valor: formatarRota(a.destino_volta)! });
-  if (r?.hotel) itens.push({ tipo: 'item', rotulo: 'Hospedagem', valor: r.hotel });
+  const hoteis = hospedagens(r);
+  if (hoteis.length) itens.push({ tipo: 'item', rotulo: 'Hospedagem', valor: hoteis.join('; ') });
   return itens;
 }
 
@@ -227,14 +238,17 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
   servico.push({ tipo: 'item', rotulo: 'Valor total', valor: a.valorCombinado ? moedaComExtenso(a.valorCombinado) : 'A combinar' });
 
   const saldoPct = 100 - termos.entrada_pct;
-  const pagamento: BlocoContrato[] = [
+  const entrada = entradaDoContrato(a);
+  const pagamento: BlocoContrato[] = entrada.combinada ? [
+    { tipo: 'p', texto: `Para confirmação e garantia da reserva do serviço contratado, o CONTRATANTE deverá realizar o pagamento antecipado de ${moedaComExtenso(entrada.valor)}, valor de entrada combinado entre as partes.` },
+    { tipo: 'p', texto: `O valor pago antecipadamente será abatido do preço total do serviço, permanecendo o saldo de ${moedaComExtenso(entrada.saldo)} para pagamento no dia da realização do passeio, transfer ou demais serviços contratados, salvo condição diferente previamente acordada entre as partes.` },
+  ] : [
     { tipo: 'p', texto: `Para confirmação e garantia da reserva do serviço contratado, o CONTRATANTE deverá realizar o pagamento antecipado correspondente a ${pct(termos.entrada_pct)} do valor total contratado.` },
     { tipo: 'p', texto: `O valor pago antecipadamente será abatido do preço total do serviço, permanecendo o saldo de ${pct(saldoPct)} para pagamento no dia da realização do passeio, transfer ou demais serviços contratados, salvo condição diferente previamente acordada entre as partes.` },
   ];
   if (a.valorCombinado) {
-    const entrada = Math.round(a.valorCombinado * termos.entrada_pct) / 100;
-    pagamento.push({ tipo: 'item', rotulo: `Entrada (${termos.entrada_pct}%)`, valor: formatarMoeda(entrada) });
-    pagamento.push({ tipo: 'item', rotulo: `Saldo no dia do serviço (${saldoPct}%)`, valor: formatarMoeda(a.valorCombinado - entrada) });
+    pagamento.push({ tipo: 'item', rotulo: entrada.combinada ? 'Entrada' : `Entrada (${termos.entrada_pct}%)`, valor: formatarMoeda(entrada.valor) });
+    pagamento.push({ tipo: 'item', rotulo: entrada.combinada ? 'Saldo no dia do serviço' : `Saldo no dia do serviço (${saldoPct}%)`, valor: formatarMoeda(entrada.saldo) });
   }
   pagamento.push({ tipo: 'p', texto: 'A reserva do serviço será considerada confirmada após a identificação do pagamento do valor de entrada.' });
 
@@ -359,8 +373,31 @@ export function alertasContrato(a: Agendamento, r: QuestionarioResposta): string
   if (a.adultos && (a.criancas ?? 0) !== (r.criancas ?? 0)) {
     alertas.push(`Crianças: o cliente informou ${r.criancas ?? 0}; no agendamento há ${a.criancas ?? 0}.`);
   }
-  if (a.ida_e_volta && a.voo_volta?.horario && a.hora_volta && a.hora_volta >= a.voo_volta.horario) {
-    alertas.push(`Volta: a saída (${a.hora_volta}) está no horário do voo (${a.voo_volta.horario}) ou depois dele.`);
+  const horarioVolta = a.ida_e_volta ? vooInformado(a, r, true).horario : undefined;
+  if (horarioVolta && a.hora_volta && a.hora_volta >= horarioVolta && horaSaidaParaVoo(horarioVolta) <= horarioVolta) {
+    alertas.push(`Volta: a saída (${a.hora_volta}) está no horário do voo (${horarioVolta}) ou depois dele.`);
+  }
+  const compararVoo = (rotulo: string, informado?: string, previsto?: string) => {
+    if (informado && previsto && informado !== previsto) {
+      alertas.push(`${rotulo}: o cliente informou voo às ${informado}; no agendamento está ${previsto}.`);
+    }
+  };
+  compararVoo(a.ida_e_volta ? 'Chegada' : 'Voo', vooInformado(a, r).horario, a.voo_ida?.horario);
+  if (a.ida_e_volta) compararVoo('Volta', horarioVolta, a.voo_volta?.horario);
+  if (r.hoteis) {
+    cidadesHospedagem(a).filter(c => !buscarHotel(r.hoteis, c)).forEach(c => alertas.push(`Falta o hotel ou endereço em ${c}.`));
+  }
+  if (r.idades_criancas?.length) {
+    const sugestao = equipamentosSugeridos(r.idades_criancas);
+    if (sugestao.cadeirinha > (r.cadeirinha ?? 0) || sugestao.elevacao > (r.elevacao ?? 0)) {
+      alertas.push(`Pela idade das crianças: ${sugestao.cadeirinha} cadeirinha(s) e ${sugestao.elevacao} assento(s); o cliente pediu ${r.cadeirinha ?? 0} e ${r.elevacao ?? 0}.`);
+    }
+  }
+  if ((r.criancas ?? 0) > 0 && r.idades_criancas && r.idades_criancas.length !== r.criancas) alertas.push('Falta a idade de alguma criança.');
+  const pago = a.adiantamentoPago ?? 0;
+  const { valor: entrada } = entradaDoContrato(a);
+  if (a.valorCombinado && pago > 0 && pago < a.valorCombinado && Math.abs(pago - entrada) >= 0.01) {
+    alertas.push(`Entrada: foi pago ${formatarMoeda(pago)}; o contrato prevê ${formatarMoeda(entrada)}. Ajuste a "Entrada combinada" no agendamento.`);
   }
   return alertas;
 }

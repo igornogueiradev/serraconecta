@@ -5,6 +5,7 @@ import { assinarContrato, corrigirResposta, liberarQuestionario } from '@/integr
 import { aceiteVigente, alertasContrato, contratoAplicavel, lerContrato, mesmoContrato, montarContrato, nomeCompleto } from '@/utils/contrato';
 import { formatarCPF, validarCPF } from '@/utils/cpf';
 import { isTransfer } from '@/utils/financeiro/agendamento';
+import { hoteisIniciais } from '@/utils/questionario';
 import { generateContratoPDF } from '@/utils/generateContratoPDF';
 import { linkWhatsApp, mensagemContrato, type MensagemContrato } from '@/utils/whatsapp';
 import type { Agendamento, QuestionarioResposta } from '@/integrations/firebase/types';
@@ -18,7 +19,7 @@ interface Props {
 const btn = 'flex items-center justify-center gap-1.5 text-xs font-medium py-2 px-3 rounded-xl disabled:opacity-50';
 const inputCls = 'w-full border border-slate-200 rounded-lg px-2.5 py-2 text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500';
 
-type CampoTexto = 'nome' | 'telefone' | 'cpf' | 'hotel' | 'ponto_embarque' | 'num_voo' | 'num_voo_ida' | 'num_voo_volta' | 'embarque_tour' | 'roteiro' | 'observacoes';
+type CampoTexto = 'nome' | 'telefone' | 'cpf' | 'ponto_embarque' | 'num_voo' | 'num_voo_ida' | 'num_voo_volta' | 'horario_voo' | 'horario_voo_ida' | 'horario_voo_volta' | 'embarque_tour' | 'roteiro' | 'observacoes';
 
 export function ContratoPainel({ agendamento: a, resposta: r, onAlterado }: Props) {
   const { toast } = useToast();
@@ -162,14 +163,17 @@ function FormCorrecao({ agendamento: a, resposta: r, onSalvar, onCancelar }: {
     ['telefone', 'Telefone'],
     ['cpf', 'CPF'],
     ...(transfer && a.ida_e_volta
-      ? [['hotel', 'Hotel'], ['num_voo_ida', 'Voo (IN)'], ['num_voo_volta', 'Voo (OUT)']] as [CampoTexto, string][]
-      : [['ponto_embarque', 'Embarque'], ...(transfer ? [['num_voo', 'Voo']] : [])] as [CampoTexto, string][]),
+      ? [['num_voo_ida', 'Voo de chegada'], ['horario_voo_ida', 'Horário do voo de chegada'], ['num_voo_volta', 'Voo de volta'], ['horario_voo_volta', 'Horário do voo de volta']] as [CampoTexto, string][]
+      : transfer ? [['num_voo', 'Voo'], ['horario_voo', 'Horário do voo']] as [CampoTexto, string][]
+      : [['ponto_embarque', 'Embarque']] as [CampoTexto, string][]),
     ...(a.city_tour ? [['embarque_tour', 'Embarque do tour']] as [CampoTexto, string][] : []),
     ...(a.city_tour || !transfer ? [['roteiro', 'Roteiro']] as [CampoTexto, string][] : []),
     ['observacoes', 'Observações'],
   ];
   const [textos, setTextos] = useState<Partial<Record<CampoTexto, string>>>(
     () => Object.fromEntries(campos.map(([c]) => [c, r[c] ?? ''])));
+  const [hoteis, setHoteis] = useState(() => hoteisIniciais(a, r));
+  const [idades, setIdades] = useState((r.idades_criancas ?? []).join(', '));
   const [adultos, setAdultos] = useState(String(r.adultos));
   const [criancas, setCriancas] = useState(String(r.criancas ?? 0));
   const [erro, setErro] = useState('');
@@ -180,10 +184,19 @@ function FormCorrecao({ agendamento: a, resposta: r, onSalvar, onCancelar }: {
     if (!nomeCompleto(textos.nome ?? '')) { setErro('Informe nome e sobrenome.'); return; }
     if (!validarCPF(textos.cpf ?? '')) { setErro('Informe um CPF válido.'); return; }
     if (!(nAdultos >= 1)) { setErro('Informe a quantidade de adultos.'); return; }
+    const nCriancas = parseInt(criancas, 10) || 0;
+    const listaIdades = nCriancas ? idades.split(/[^\d]+/).filter(Boolean).map(Number) : [];
+    if (listaIdades.length && listaIdades.length !== nCriancas) { setErro('Informe uma idade para cada criança, separadas por vírgula.'); return; }
     setErro('');
     setSalvando(true);
     try {
-      await onSalvar({ ...textos, nome: textos.nome!.trim(), adultos: nAdultos, criancas: parseInt(criancas, 10) || 0 });
+      await onSalvar({ ...textos, nome: textos.nome!.trim(), adultos: nAdultos, criancas: nCriancas,
+        ...(listaIdades.length || r.idades_criancas ? { idades_criancas: listaIdades } : {}),
+        ...(hoteis.length ? { hoteis: hoteis.map(h => ({ ...h, hotel: h.hotel.trim() })), hotel: '', ponto_embarque: '' } : {}),
+        ...(textos.num_voo ? { voo_pendente: false } : {}),
+        ...(textos.num_voo_ida ? { voo_ida_pendente: false } : {}),
+        ...(textos.num_voo_volta ? { voo_volta_pendente: false } : {}),
+      });
     } catch {
       setErro('Não foi possível salvar. Tente novamente.');
       setSalvando(false);
@@ -199,8 +212,15 @@ function FormCorrecao({ agendamento: a, resposta: r, onSalvar, onCancelar }: {
       {campos.map(([campo, rotulo]) => (
         <label key={campo} className="flex flex-col gap-1 text-xs text-slate-500">
           {rotulo}
-          <input value={textos[campo] ?? ''} className={inputCls}
+          <input type={campo.startsWith('horario') ? 'time' : 'text'} value={textos[campo] ?? ''} className={inputCls}
             onChange={e => setTextos({ ...textos, [campo]: campo === 'cpf' ? formatarCPF(e.target.value) : e.target.value })} />
+        </label>
+      ))}
+      {hoteis.map((h, i) => (
+        <label key={h.cidade} className="flex flex-col gap-1 text-xs text-slate-500">
+          Hotel ou endereço em {h.cidade}
+          <input value={h.hotel} className={inputCls}
+            onChange={e => setHoteis(hoteis.map((x, j) => (j === i ? { ...x, hotel: e.target.value } : x)))} />
         </label>
       ))}
       <div className="flex gap-2">
@@ -213,6 +233,12 @@ function FormCorrecao({ agendamento: a, resposta: r, onSalvar, onCancelar }: {
           <input type="number" min={0} value={criancas} onChange={e => setCriancas(e.target.value)} className={inputCls} />
         </label>
       </div>
+      {Number(criancas) > 0 && (
+        <label className="flex flex-col gap-1 text-xs text-slate-500">
+          Idades das crianças (separadas por vírgula; 0 = menos de 1 ano)
+          <input value={idades} onChange={e => setIdades(e.target.value)} className={inputCls} />
+        </label>
+      )}
       {erro && <p className="text-xs text-red-600">{erro}</p>}
       <div className="flex gap-2">
         <button onClick={salvar} disabled={salvando} className={`${btn} flex-1 bg-blue-700 text-white`}>

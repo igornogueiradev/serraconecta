@@ -5,7 +5,8 @@ import {
 import { format } from 'date-fns';
 import { getRespostaPorAgendamento } from './questionario';
 import { LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
-import { EU, extraComoTransfer, trechoExtra, formatarPassageiros, formatarRota, formatarVoo, isTransfer, motoristasDoTrecho, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
+import { EU, extraComoTransfer, trechoExtra, formatarPassageiros, formatarRota, formatarVoo, isTransfer, motoristasDoTrecho, separarRota, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
+import { formatarIdades, locaisDoTrecho, vooInformado } from '@/utils/questionario';
 import type { Agendamento, AgendaMotorista, Motorista, QuestionarioResposta, ServicoMotorista } from './types';
 
 function uid(): string {
@@ -104,13 +105,18 @@ function juntarNomes(nomes: string[]) {
   return nomes.length > 1 ? `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}` : nomes[0];
 }
 
+function passageirosComIdades(r: QuestionarioResposta) {
+  const idades = formatarIdades(r.idades_criancas);
+  return `${formatarPassageiros(r.adultos, r.criancas)}${idades ? ` (${idades})` : ''}`;
+}
+
 function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefined, equipe?: string): ServicoMotorista {
   const a = t.agendamento;
   const extra = trechoExtra(a, t.leg);
   if (extra) {
     return servicoParaMotorista(
       { ...t, agendamento: extraComoTransfer(a, extra), leg: undefined },
-      r && { ...r, ponto_embarque: undefined, num_voo: undefined },
+      r && { ...r, ponto_embarque: undefined, num_voo: undefined, horario_voo: undefined },
       equipe,
     );
   }
@@ -127,10 +133,11 @@ function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefi
       hotel: r?.hotel,
       cliente_nome: r?.nome || a.clienteNome,
       cliente_telefone: r?.telefone || a.clienteTelefone,
-      passageiros: r ? formatarPassageiros(r.adultos, r.criancas) : formatarPassageiros(a.adultos, a.criancas),
+      passageiros: r ? passageirosComIdades(r) : formatarPassageiros(a.adultos, a.criancas),
       equipamentos: r ? [
         (r.cadeirinha ?? 0) > 0 ? `${r.cadeirinha} cadeirinha(s)` : '',
         (r.elevacao ?? 0) > 0 ? `${r.elevacao} assento(s) de elevação` : '',
+        r.item_volumoso ? `Item volumoso: ${r.item_volumoso_desc || 'sim'}` : '',
         r.mobilidade_reduzida ? `Mobilidade reduzida: ${r.mobilidade_reduzida_desc || 'sim'}` : '',
       ].filter(Boolean).join(' · ') : '',
       observacao: a.observacao,
@@ -138,9 +145,9 @@ function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefi
     });
   }
   const volta = t.leg === 'volta';
-  const vooAgendamento = volta ? a.voo_volta : a.voo_ida;
-  const numeroVooCliente = r ? (a.ida_e_volta ? (volta ? r.num_voo_volta : r.num_voo_ida) : r.num_voo) : undefined;
-  const voo = formatarVoo({ ...vooAgendamento, numero: numeroVooCliente || vooAgendamento?.numero });
+  const voo = formatarVoo(vooInformado(a, r, volta));
+  const [origem, destino] = volta ? separarRota(a.destino_volta, a.origem_volta) : separarRota(a.destino, a.origem);
+  const locais = isTransfer(a.tipo) ? locaisDoTrecho(r, origem, destino) : { embarque: r?.ponto_embarque || a.origem, hotel: r?.hotel };
 
   const bagagens = r ? [
     (r.bagagens_23kg ?? 0) > 0 ? `${r.bagagens_23kg}×23kg` : '',
@@ -166,11 +173,11 @@ function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefi
     trecho,
     equipe,
     rota: formatarRota(volta ? a.destino_volta : a.destino),
-    embarque: r?.ponto_embarque || (!isTransfer(a.tipo) ? a.origem : undefined),
-    hotel: r?.hotel,
+    embarque: locais.embarque,
+    hotel: locais.hotel,
     cliente_nome: r?.nome || a.clienteNome,
     cliente_telefone: r?.telefone || a.clienteTelefone,
-    passageiros: r ? formatarPassageiros(r.adultos, r.criancas) : formatarPassageiros(a.adultos, a.criancas),
+    passageiros: r ? passageirosComIdades(r) : formatarPassageiros(a.adultos, a.criancas),
     voo,
     bagagens,
     equipamentos,

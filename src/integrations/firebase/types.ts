@@ -136,6 +136,7 @@ export interface Agendamento {
   destino?: string;
   valorCombinado?: number;
   adiantamentoPago?: number;
+  entrada_combinada?: number;
   ida_e_volta?: boolean;
   data_volta?: string;
   hora_volta?: string;
@@ -213,6 +214,11 @@ export interface AgendaMotorista {
   servicos: ServicoMotorista[];
 }
 
+export interface HotelCidade {
+  cidade: string;
+  hotel: string;
+}
+
 export interface QuestionarioResposta {
   id?: string;
   agendamento_id: string;
@@ -225,6 +231,16 @@ export interface QuestionarioResposta {
   hotel?: string;
   num_voo_ida?: string;
   num_voo_volta?: string;
+  hoteis?: HotelCidade[];
+  horario_voo?: string;
+  horario_voo_ida?: string;
+  horario_voo_volta?: string;
+  voo_pendente?: boolean;
+  voo_ida_pendente?: boolean;
+  voo_volta_pendente?: boolean;
+  idades_criancas?: number[];
+  atencao?: string[];
+  atencao_detalhe?: string;
   adultos: number;
   criancas?: number;
   cadeirinha?: number;

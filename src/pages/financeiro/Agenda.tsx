@@ -12,6 +12,7 @@ import { useMotoristas } from '@/hooks/useMotoristas';
 import { sincronizarAgendasMotoristas } from '@/integrations/firebase/motoristas';
 import { generateVoucherPDF } from '@/utils/generateVoucherPDF';
 import { statusContrato } from '@/utils/contrato';
+import { formatarIdades, linhasViagem } from '@/utils/questionario';
 import { ContratoPainel } from '@/components/ContratoPainel';
 import { generateQuestionarioWhatsApp, linkWhatsApp, mensagemConfirmacao } from '@/utils/whatsapp';
 import { format, isToday, isTomorrow, startOfDay } from 'date-fns';
@@ -174,11 +175,7 @@ export default function Agenda() {
       await atualizarAgendamento(a.id!, { questionario_enviado: true });
       refetch();
     }
-    const waLink = generateQuestionarioWhatsApp({
-      id: a.id!, clienteNome: a.clienteNome, data: a.data, hora: a.hora,
-      ida_e_volta: a.ida_e_volta, data_volta: a.data_volta, hora_volta: a.hora_volta,
-      city_tour: a.city_tour, trechos_extras: a.trechos_extras,
-    });
+    const waLink = generateQuestionarioWhatsApp(a);
     window.open(waLink, '_blank');
   }
 
@@ -462,6 +459,7 @@ function CardAgendamento({
                 <span className="text-green-700 font-medium">{formatarMoeda(a.valorCombinado)}</span>
               </div>
             )}
+            {a.entrada_combinada && <Row label="Entrada combinada" value={formatarMoeda(a.entrada_combinada)} />}
             {(a.adiantamentoPago ?? 0) > 0 && (
               <>
                 <div className="flex justify-between">
@@ -487,22 +485,12 @@ function CardAgendamento({
               <Row label="Nome" value={resposta.nome} />
               <Row label="Telefone" value={resposta.telefone} />
               {resposta.cpf && <Row label="CPF" value={resposta.cpf} />}
-              {a.ida_e_volta ? (
-                <>
-                  {resposta.hotel && <Row label="Hotel" value={resposta.hotel} />}
-                  {resposta.num_voo_ida && <Row label="Voo (IN)" value={resposta.num_voo_ida} />}
-                  {resposta.num_voo_volta && <Row label="Voo (OUT)" value={resposta.num_voo_volta} />}
-                </>
-              ) : (
-                <>
-                  {resposta.ponto_embarque && <Row label="Embarque" value={resposta.ponto_embarque} />}
-                  {resposta.num_voo && <Row label="Voo" value={resposta.num_voo} />}
-                </>
-              )}
+              {linhasViagem(a, resposta).map(([rotulo, valor], i) => <Row key={i} label={rotulo} value={valor} />)}
               <Row label="Adultos" value={String(resposta.adultos)} />
               {(resposta.criancas ?? 0) > 0 && (
                 <>
                   <Row label="Crianças" value={String(resposta.criancas)} />
+                  {!!resposta.idades_criancas?.length && <Row label="Idades" value={formatarIdades(resposta.idades_criancas)} />}
                   {(resposta.cadeirinha ?? 0) > 0 && <Row label="Cadeirinha" value={`${resposta.cadeirinha} (motorista fornece)`} />}
                   {(resposta.elevacao ?? 0) > 0 && <Row label="Elevação" value={`${resposta.elevacao} (motorista fornece)`} />}
                 </>
