@@ -12,6 +12,7 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 ## Regras de trabalho
 
 - Após qualquer alteração no painel: `npm run build && firebase deploy --only hosting,firestore` (sem o CLI instalado: `npx -y firebase-tools deploy --only hosting,firestore --project serraconecta-1737c`)
+- Depois de publicar, sempre fazer o commit e enviar para o GitHub (`git push origin main`), sem perguntar
 - Para a landing page: editar em `c:\Users\Igor\Projetos\meuexecutivogramado` e `git push origin main` (Vercel faz deploy automático)
 - Nunca criar arquivos de documentação extras além deste CLAUDE.md
 - Não adicionar comentários desnecessários no código
@@ -108,6 +109,7 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 ### Transfer sem voo: hotel em Porto Alegre etc. (dez/2026)
 - `agendamento.ida_aeroporto` / `volta_aeroporto`: escolha "Aeroporto" ou "Hotel / endereço" por trecho; `false` esconde o voo em tudo e pede o hotel. Sem o campo (agendamentos antigos), `pontaAeroporto()` decide pelo texto ou pelo voo gravado
 - Contrato: "Busca em hotel ou endereço" com tolerância de 30 min (`TOLERANCIA_ENDERECO_MIN`) e depois `espera_transfer` por hora; só entra quando o campo existe, para não mudar contratos já aceitos
+- Formulário: "Aeroporto" com hotel na ponta do voo não salva (sugere "Aeroporto POA"); trechos fora de ordem geram aviso e confirmação
 
 ### Parcerias (dez/2026)
 - `parcerias/{id}` (nome, telefone?, informacoes? em texto livre) — parques, lojas etc. com comissão por indicação; só o dono lê/escreve

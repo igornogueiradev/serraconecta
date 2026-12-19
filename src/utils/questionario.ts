@@ -14,13 +14,17 @@ export function ehAeroporto(lugar?: string) {
   return /aeroporto/.test(k) || (/\bpoa\b|\bcxj\b/.test(k) && !ehEndereco(k));
 }
 
-function ehEndereco(lugar: string) {
+export function ehEndereco(lugar: string) {
   return /\b(hotel|pousada|resort|hostel|airbnb|rua|av|avenida)\b/.test(chaveLugar(lugar));
 }
 
 export function sugereAeroporto(origem: string, destino: string) {
   const pontas = [origem, destino].map(p => p.trim());
   return pontas.some(p => !p || ehAeroporto(p) || (/porto alegre|caxias/.test(chaveLugar(p)) && !ehEndereco(p)));
+}
+
+export function nomeAeroporto(lugar: string) {
+  return /caxias/.test(chaveLugar(lugar)) ? 'Aeroporto Caxias do Sul' : 'Aeroporto POA';
 }
 
 export type PontaAeroporto = 'origem' | 'destino' | null;

@@ -4,7 +4,7 @@ import { format } from 'date-fns';
 import { useMotoristas } from '@/hooks/useMotoristas';
 import { LABEL_TIPO_AGENDAMENTO, LABEL_STATUS } from '@/utils/financeiro/formatters';
 import { TIPOS_AGENDAMENTO, ROTEIROS, EU, layoutTipo, montarRota, separarRota, motoristasDoTrecho, horaSaidaParaVoo, valorTransfer } from '@/utils/financeiro/agendamento';
-import { ehAeroporto, saidaAposVoo, sugereAeroporto } from '@/utils/questionario';
+import { ehAeroporto, ehEndereco, nomeAeroporto, saidaAposVoo, sugereAeroporto } from '@/utils/questionario';
 import { entradaDoContrato } from '@/utils/contrato';
 import { useUserProfile } from '@/hooks/useUserProfile';
 import { formatarMoeda } from '@/utils/financeiro/formatters';
@@ -113,6 +113,19 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
     !!voo || (inicial.id ? ehAeroporto(de) || ehAeroporto(para) : sugereAeroporto(de, para));
   const idaComVoo = idaAeroporto ?? padraoAeroporto(inicial.voo_ida, origem, destino);
   const voltaComVoo = voltaAeroporto ?? padraoAeroporto(inicial.voo_volta, origemVolta, destinoVolta);
+
+  const idaParaVoo = !idaEVolta && direcao === 'out';
+  const hotelNaIda = idaComVoo && !ehAeroporto(origem) && !ehAeroporto(destino) && ehEndereco(idaParaVoo ? destino : origem);
+  const hotelNaVolta = idaEVolta && voltaComVoo && !ehAeroporto(origemVolta) && !ehAeroporto(destinoVolta) && ehEndereco(destinoVolta);
+
+  const sequencia = [
+    { nome: 'Ida', quando: data && hora ? `${data} ${hora}` : '' },
+    ...extras.map((t, i) => ({ nome: `Trecho adicional ${i + 1}`, quando: t.data && t.hora ? `${t.data} ${t.hora}` : '' })),
+    ...(idaEVolta ? [{ nome: 'Volta', quando: dataVolta && horaVolta ? `${dataVolta} ${horaVolta}` : '' }] : []),
+  ].filter(t => t.quando);
+  const foraDeOrdem = layout === 'transfer'
+    ? sequencia.slice(1).flatMap((t, i) => (t.quando <= sequencia[i].quando ? [`${t.nome} começa antes ou junto de: ${sequencia[i].nome}.`] : []))
+    : [];
 
   const soEu = (lista: string[]) => lista.length === 1 && lista[0] === EU;
   const comTour = layout === 'transfer' && incluirTour;
@@ -230,11 +243,17 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
       setErro('Preencha origem, destino, data e horário de cada trecho adicional.');
       return;
     }
+    if (transfer && (hotelNaIda || hotelNaVolta)) {
+      setErro(`A ${hotelNaVolta ? 'volta' : 'ida'} está marcada como Aeroporto, mas com um hotel no lugar dele. Corrija o local ou marque Hotel / endereço.`);
+      return;
+    }
     const tour = transfer && incluirTour;
     if (tour && !tourData) { setErro('Informe a data do city tour.'); return; }
     if (tour && !tourHora) { setErro('Informe o horário de início do city tour.'); return; }
 
     if (entradaCombinada && numero(entradaCombinada) > valorTotal) { setErro('A entrada combinada não pode ser maior que o valor total.'); return; }
+
+    if (foraDeOrdem.length && !window.confirm(`Horários fora de ordem:\n\n${foraDeOrdem.join('\n')}\n\nSalvar mesmo assim?`)) return;
 
     const dados: DadosAgendamento = {
       tipo, status, data, hora,
@@ -290,6 +309,24 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
     } finally {
       setSalvando(false);
     }
+  }
+
+  function escolherVolta(comVoo: boolean) {
+    setVoltaAeroporto(comVoo);
+    const copiado = destinoVolta.trim() === origem.trim();
+    if (comVoo && copiado && !ehAeroporto(origemVolta) && !ehAeroporto(destinoVolta)) setDestinoVolta(nomeAeroporto(destinoVolta));
+  }
+
+  function avisoHotel(lugar: string, trocar: (v: string) => void) {
+    const aeroporto = nomeAeroporto(lugar);
+    return (
+      <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs text-amber-800">
+        <span>Está marcado Aeroporto, mas o local é "{lugar}".</span>
+        <button type="button" onClick={() => trocar(aeroporto)} className="bg-amber-600 text-white font-medium rounded-lg px-3 py-1.5 shrink-0">
+          Usar {aeroporto}
+        </button>
+      </div>
+    );
   }
 
   function escolhaAeroporto(titulo: string, comVoo: boolean, escolher: (v: boolean) => void) {
@@ -392,6 +429,7 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
               </Campo>
             </div>
             {escolhaAeroporto(idaEVolta ? 'A ida envolve aeroporto?' : 'Envolve aeroporto?', idaComVoo, setIdaAeroporto)}
+            {hotelNaIda && avisoHotel(idaParaVoo ? destino : origem, idaParaVoo ? setDestino : setOrigem)}
             {idaComVoo && camposVoo(vooIda, setVooIda, idaEVolta ? 'Voo de ida (opcional)' : 'Voo (opcional)')}
             {idaComVoo && !idaEVolta && direcao === 'out' && sugestaoSaida(vooIda.horario, hora, setHora)}
             {campoMotorista(idaEVolta ? 'Motoristas da ida' : 'Motoristas', motoristasIda, setMotoristasIda)}
@@ -449,7 +487,8 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
                     onChange={e => setDataVolta(e.target.value)} className={inputCls} />
                 </Campo>
               </div>
-              {escolhaAeroporto('A volta envolve aeroporto?', voltaComVoo, setVoltaAeroporto)}
+              {escolhaAeroporto('A volta envolve aeroporto?', voltaComVoo, escolherVolta)}
+              {hotelNaVolta && avisoHotel(destinoVolta, setDestinoVolta)}
               {voltaComVoo && camposVoo(vooVolta, mudarVooVolta, 'Voo de volta')}
               <Campo label="Saída do carro na volta (busca do cliente) *">
                 <input type="time" value={horaVolta}
@@ -669,6 +708,13 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
             onChange={e => setObservacao(e.target.value)} className={`${inputCls} resize-none`} />
         </Campo>
       </div>
+
+      {foraDeOrdem.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-sm text-amber-800">
+          <p className="font-semibold">Horários fora de ordem</p>
+          {foraDeOrdem.map(t => <p key={t}>{t}</p>)}
+        </div>
+      )}
 
       {erro && <p className="text-red-600 text-sm text-center">{erro}</p>}
 
