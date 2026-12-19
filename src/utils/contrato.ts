@@ -4,7 +4,7 @@ import type { Agendamento, ContratoTermos, LeadVoo, QuestionarioResposta } from 
 import { formatarMoeda } from '@/utils/financeiro/formatters';
 import { formatarRota, horaSaidaParaVoo, isTransfer, layoutTipo, montarRota, separarRota, valorTransfer } from '@/utils/financeiro/agendamento';
 import { formatarCPF } from '@/utils/cpf';
-import { cidadesHospedagem, buscarHotel, equipamentosSugeridos, comSaidaAjustada, hospedagens, saidaIncompativel, vooInformado } from '@/utils/questionario';
+import { cidadesHospedagem, buscarHotel, equipamentosSugeridos, chaveLugar, comSaidaAjustada, etapasViagem, hospedagens, locaisDoTrecho, saidaIncompativel, vooInformado } from '@/utils/questionario';
 
 export const CONTRATADA = {
   razao_social: 'Thayná Dantas de Araújo – ME',
@@ -126,6 +126,19 @@ function detalheSaida(voo: string, saida?: string, horarioVoo?: string) {
   return horarioVoo && saida === horaSaidaParaVoo(horarioVoo) ? ` (${voo}; saída 4h antes do horário de embarque)` : ` (${voo})`;
 }
 
+export const TOLERANCIA_ENDERECO_MIN = 30;
+
+function detalheEndereco(a: Agendamento, r: DadosCliente | null, volta: boolean) {
+  if ((volta ? a.volta_aeroporto : a.ida_aeroporto) !== false) return '';
+  const [origem, destino] = volta ? separarRota(a.destino_volta, a.origem_volta) : separarRota(a.destino, a.origem);
+  const locais = locaisDoTrecho(a, r, volta);
+  const partes = [
+    locais.embarque && chaveLugar(locais.embarque) !== chaveLugar(origem) ? `embarque: ${locais.embarque}` : '',
+    locais.hotel && chaveLugar(locais.hotel) !== chaveLugar(destino) ? `desembarque: ${locais.hotel}` : '',
+  ].filter(Boolean);
+  return partes.length ? ` (${partes.join('; ')})` : '';
+}
+
 function itensTransfer(a: Agendamento, r: DadosCliente | null): BlocoContrato[] {
   const itens: BlocoContrato[] = [];
   const [origem, destino] = separarRota(a.destino, a.origem);
@@ -142,12 +155,12 @@ function itensTransfer(a: Agendamento, r: DadosCliente | null): BlocoContrato[] 
     itens.push({
       tipo: 'item', rotulo: 'Data e horário',
       valor: `${dataBR(a.data)} — saída${origem ? ` de ${origem}` : ''} às ${a.hora}h` +
-        detalheSaida(vooIda, a.hora, dadosIda.horario),
+        detalheSaida(vooIda, a.hora, dadosIda.horario) + detalheEndereco(a, r, false),
     });
   } else {
     itens.push({
       tipo: 'item', rotulo: a.ida_e_volta ? 'Data e horário da ida' : 'Data e horário',
-      valor: `${dataBR(a.data)} às ${a.hora}h${vooIda ? ` (${vooIda})` : ''}`,
+      valor: `${dataBR(a.data)} às ${a.hora}h${vooIda ? ` (${vooIda})` : ''}${detalheEndereco(a, r, false)}`,
     });
   }
 
@@ -166,7 +179,7 @@ function itensTransfer(a: Agendamento, r: DadosCliente | null): BlocoContrato[] 
     itens.push({
       tipo: 'item', rotulo: 'Data e horário da volta',
       valor: `${dataBR(a.data_volta)} — saída${saidaDe ? ` de ${saidaDe}` : ''} às ${a.hora_volta}h` +
-        detalheSaida(vooVolta, a.hora_volta, dadosVolta.horario),
+        detalheSaida(vooVolta, a.hora_volta, dadosVolta.horario) + detalheEndereco(a, r, true),
     });
   }
 
@@ -261,8 +274,13 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
   if (temTour) {
     horaExtra.push({ tipo: 'item', rotulo: 'City Tour', valor: `${moedaComExtenso(termos.hora_extra_tour)} por hora extra após o horário acordado de término do serviço.` });
   }
-  if (temTransfer) {
+  const trechos = etapasViagem(a).filter(e => e.rotulo === 'Rota');
+  const locaisMarcados = a.ida_aeroporto !== undefined || a.volta_aeroporto !== undefined;
+  if (temTransfer && (!locaisMarcados || trechos.some(t => t.aeroportoOrigem || t.aeroportoDestino))) {
     horaExtra.push({ tipo: 'item', rotulo: 'Transfer de aeroporto', valor: `tolerância de 1 (uma) hora de espera após o horário previsto de chegada; a partir daí, ${moedaComExtenso(termos.espera_transfer)} por hora de espera.` });
+  }
+  if (temTransfer && locaisMarcados && trechos.some(t => !t.aeroportoOrigem)) {
+    horaExtra.push({ tipo: 'item', rotulo: 'Busca em hotel ou endereço', valor: `tolerância de ${TOLERANCIA_ENDERECO_MIN} (${porExtenso(TOLERANCIA_ENDERECO_MIN)}) minutos de espera após o horário combinado; a partir daí, ${moedaComExtenso(termos.espera_transfer)} por hora de espera.` });
   }
 
   const criado = a.created_at ? new Date(a.created_at) : new Date();

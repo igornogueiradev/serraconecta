@@ -41,6 +41,7 @@ export function extraComoTransfer(a: Agendamento, t: TrechoExtra): Agendamento {
   return {
     ...a, tipo: 'transfer', data: t.data, hora: t.hora, hora_fim: undefined, origem: t.origem,
     destino: montarRota(t.origem, t.destino), ida_e_volta: false, direcao: undefined, voo_ida: undefined, voo_volta: undefined,
+    ida_aeroporto: undefined, volta_aeroporto: undefined,
   };
 }
 

@@ -103,6 +103,10 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 - Resposta: `hoteis[] { cidade, hotel }` (substitui `hotel`, lido só em respostas antigas), `horario_voo*`, `voo*_pendente`, `idades_criancas[]` (0 = menos de 1 ano), `atencao[]` + `atencao_detalhe` (geram `item_volumoso*` e `mobilidade_reduzida*`)
 - `agendamento.entrada_combinada` (R$): se preenchida, o contrato usa esse valor no lugar do percentual (`entradaDoContrato()`)
 
+### Transfer sem voo: hotel em Porto Alegre etc. (dez/2026)
+- `agendamento.ida_aeroporto` / `volta_aeroporto`: escolha "Aeroporto" ou "Hotel / endereço" por trecho; `false` esconde o voo em tudo e pede o hotel. Sem o campo (agendamentos antigos), `pontaAeroporto()` decide pelo texto ou pelo voo gravado
+- Contrato: "Busca em hotel ou endereço" com tolerância de 30 min (`TOLERANCIA_ENDERECO_MIN`) e depois `espera_transfer` por hora; só entra quando o campo existe, para não mudar contratos já aceitos
+
 ### Parcerias (dez/2026)
 - `parcerias/{id}` (nome, telefone?, informacoes? em texto livre) — parques, lojas etc. com comissão por indicação; só o dono lê/escreve
 - `src/pages/ParceriasPage.tsx` (`/parcerias`): busca por nome (ignora acento/maiúscula), ordem alfabética; CRUD em `src/integrations/firebase/parcerias.ts`

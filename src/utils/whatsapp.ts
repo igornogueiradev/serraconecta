@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { extraComoTransfer, formatarPassageiros, formatarRota, layoutTipo, separarRota, trechoExtra, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
+import { extraComoTransfer, formatarPassageiros, formatarRota, layoutTipo, trechoExtra, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
 import { etapasViagem, locaisDoTrecho, vooInformado } from '@/utils/questionario';
 import type { Agendamento, QuestionarioResposta } from '@/integrations/firebase/types';
 
@@ -241,8 +241,7 @@ export function mensagemConfirmacao(
     const rota = formatarRota(volta ? a.destino_volta : a.destino);
     if (rota) linhas.push(`📍 ${rota}`);
     if (r?.hoteis?.length) {
-      const [origem, destino] = volta ? separarRota(a.destino_volta, a.origem_volta) : separarRota(a.destino, a.origem);
-      const locais = locaisDoTrecho(r, origem, destino);
+      const locais = locaisDoTrecho(a, r, volta);
       if (locais.embarque) linhas.push(`🏨 Embarque: ${locais.embarque}`);
       if (locais.hotel) linhas.push(`🏨 Destino: ${locais.hotel}`);
     }
@@ -254,7 +253,9 @@ export function mensagemConfirmacao(
       const rotulo = chegada ? 'chegada' : partida ? 'partida' : 'horário';
       linhas.push(`✈️ Voo ${[ident, voo.horario ? `${rotulo} ${voo.horario}` : ''].filter(Boolean).join(', ')}`);
     }
-    fecho = 'Está tudo certo? Se houve alguma alteração no voo ou no horário, me avise por aqui.';
+    fecho = (volta ? a.volta_aeroporto : a.ida_aeroporto) === false
+      ? 'Está tudo certo? Se precisar alterar o horário ou o endereço, me avise por aqui.'
+      : 'Está tudo certo? Se houve alguma alteração no voo ou no horário, me avise por aqui.';
   } else if (layout === 'passeio') {
     servico = 'seu passeio';
     if (a.destino) linhas.push(`🗺️ ${a.destino}`);

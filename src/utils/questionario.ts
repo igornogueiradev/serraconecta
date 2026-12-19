@@ -10,11 +10,30 @@ export function chaveLugar(s = '') {
 }
 
 export function ehAeroporto(lugar?: string) {
-  return /aeroporto|\bpoa\b|\bcxj\b/.test(chaveLugar(lugar));
+  const k = chaveLugar(lugar);
+  return /aeroporto/.test(k) || (/\bpoa\b|\bcxj\b/.test(k) && !ehEndereco(k));
 }
 
 function ehEndereco(lugar: string) {
   return /\b(hotel|pousada|resort|hostel|airbnb|rua|av|avenida)\b/.test(chaveLugar(lugar));
+}
+
+export function sugereAeroporto(origem: string, destino: string) {
+  const pontas = [origem, destino].map(p => p.trim());
+  return pontas.some(p => !p || ehAeroporto(p) || (/porto alegre|caxias/.test(chaveLugar(p)) && !ehEndereco(p)));
+}
+
+export type PontaAeroporto = 'origem' | 'destino' | null;
+
+export function pontaAeroporto(a: Partial<Agendamento>, volta = false): PontaAeroporto {
+  const marcado = volta ? a.volta_aeroporto : a.ida_aeroporto;
+  if (marcado === false) return null;
+  const [origem, destino] = volta ? separarRota(a.destino_volta, a.origem_volta) : separarRota(a.destino, a.origem);
+  if (ehAeroporto(origem)) return 'origem';
+  if (ehAeroporto(destino)) return 'destino';
+  const voo = volta ? a.voo_volta : a.voo_ida;
+  if (!marcado && !voo?.numero && !voo?.horario) return null;
+  return volta || (!a.ida_e_volta && a.direcao === 'out') ? 'destino' : 'origem';
 }
 
 export interface EtapaViagem {
@@ -28,21 +47,28 @@ export interface EtapaViagem {
   destino?: string;
   texto: string;
   embarque?: string;
+  aeroportoOrigem?: boolean;
+  aeroportoDestino?: boolean;
 }
 
 export function etapasViagem(a: Agendamento): EtapaViagem[] {
   if (!isTransfer(a.tipo)) return [];
   const [origem, destino] = separarRota(a.destino, a.origem);
-  const chegada = a.ida_e_volta ? ehAeroporto(origem) || !ehAeroporto(destino) : a.direcao === 'in';
+  const pontaIda = pontaAeroporto(a);
+  const pontaVolta = pontaAeroporto(a, true);
+  const semVooIda = a.ida_aeroporto === false;
+  const chegada = a.ida_e_volta ? !semVooIda && pontaIda !== 'destino' : a.direcao === 'in';
   const partida = !a.ida_e_volta && a.direcao === 'out';
   const etapas: EtapaViagem[] = [{
     titulo: chegada ? 'Chegada' : partida ? 'Partida' : a.ida_e_volta ? 'Ida' : 'Transfer',
-    emoji: chegada ? '🛬' : partida ? '🛫' : '🚗',
+    emoji: semVooIda ? '🚗' : chegada ? '🛬' : partida ? '🛫' : '🚗',
     data: a.data, hora: a.hora, rotulo: 'Rota', origem, destino, texto: formatarRota(a.destino) ?? '',
+    aeroportoOrigem: pontaIda === 'origem', aeroportoDestino: pontaIda === 'destino',
   }];
   a.trechos_extras?.forEach(t => etapas.push({
     titulo: 'Transfer', emoji: '🚗', data: t.data, hora: t.hora, rotulo: 'Rota',
     origem: t.origem, destino: t.destino, texto: montarRota(t.origem, t.destino),
+    aeroportoOrigem: ehAeroporto(t.origem), aeroportoDestino: ehAeroporto(t.destino),
   }));
   if (a.city_tour) {
     const t = a.city_tour;
@@ -54,8 +80,9 @@ export function etapasViagem(a: Agendamento): EtapaViagem[] {
   if (a.ida_e_volta && a.data_volta) {
     const [o, d] = separarRota(a.destino_volta, a.origem_volta);
     etapas.push({
-      titulo: 'Volta', emoji: '🛫', data: a.data_volta, hora: a.hora_volta ?? '', rotulo: 'Rota',
+      titulo: 'Volta', emoji: a.volta_aeroporto === false ? '🚗' : '🛫', data: a.data_volta, hora: a.hora_volta ?? '', rotulo: 'Rota',
       origem: o, destino: d, texto: formatarRota(a.destino_volta) ?? '',
+      aeroportoOrigem: pontaVolta === 'origem', aeroportoDestino: pontaVolta === 'destino',
     });
   }
   return etapas.sort((x, y) => (x.data + (x.hora || '99')).localeCompare(y.data + (y.hora || '99')));
@@ -64,15 +91,13 @@ export function etapasViagem(a: Agendamento): EtapaViagem[] {
 export function cidadesHospedagem(a: Agendamento): string[] {
   const trechos = etapasViagem(a).filter(e => e.rotulo === 'Rota');
   const lugares = new Map<string, string>();
-  trechos.forEach(t => [t.origem, t.destino].forEach(l => {
+  trechos.forEach(t => [t.aeroportoOrigem ? '' : t.origem, t.aeroportoDestino ? '' : t.destino].forEach(l => {
     const k = chaveLugar(l);
-    if (!k || ehAeroporto(k)) return;
+    if (!k) return;
     const nome = l!.trim();
     const acentuado = nome.normalize('NFD').length > nome.length;
     if (!lugares.has(k) || acentuado) lugares.set(k, nome);
   }));
-  const partida = chaveLugar(trechos[0]?.origem);
-  if (a.ida_e_volta && lugares.size > 1) lugares.delete(partida);
   return [...lugares.values()];
 }
 
@@ -101,7 +126,7 @@ export function hoteisIniciais(a: Agendamento, r: DadosViagem | null): HotelCida
       if (cidade === cidades[cidades.length - 1]) hotel = r.hotel ?? '';
       if (!hotel && !a.ida_e_volta && chaveLugar(cidade) === origem) hotel = r.ponto_embarque ?? '';
     }
-    if (chaveLugar(hotel) === chaveLugar(cidade)) hotel = '';
+    if (chaveLugar(hotel) === chaveLugar(cidade) && !ehEndereco(cidade)) hotel = '';
     if (!hotel && !r && ehEndereco(cidade)) hotel = cidade;
     if (!hotel && !r && cidade === doTour && embarqueTour && ehEndereco(embarqueTour)) hotel = embarqueTour;
     return { cidade, hotel };
@@ -114,12 +139,22 @@ export function hospedagens(r?: DadosViagem | null): string[] {
   return r?.hotel ? [r.hotel] : [];
 }
 
-export function locaisDoTrecho(r: DadosViagem | null | undefined, origem?: string, destino?: string) {
+export function rotuloHotel(cidade: string) {
+  return ehEndereco(cidade) ? `Confirme o endereço: ${cidade}` : `Hotel ou endereço em ${cidade}`;
+}
+
+export function locaisDoTrecho(a: Agendamento, r: DadosViagem | null | undefined, volta = false) {
   if (!r?.hoteis?.length) return { embarque: r?.ponto_embarque || undefined, hotel: r?.hotel || undefined };
-  return { embarque: buscarHotel(r.hoteis, origem), hotel: buscarHotel(r.hoteis, destino) };
+  const [origem, destino] = volta ? separarRota(a.destino_volta, a.origem_volta) : separarRota(a.destino, a.origem);
+  const ponta = pontaAeroporto(a, volta);
+  return {
+    embarque: ponta === 'origem' ? undefined : buscarHotel(r.hoteis, origem),
+    hotel: ponta === 'destino' ? undefined : buscarHotel(r.hoteis, destino),
+  };
 }
 
 export function vooInformado(a: Agendamento, r: DadosViagem | null | undefined, volta = false): LeadVoo {
+  if ((volta ? a.volta_aeroporto : a.ida_aeroporto) === false) return {};
   const base = volta ? a.voo_volta : a.voo_ida;
   const numero = a.ida_e_volta ? (volta ? r?.num_voo_volta : r?.num_voo_ida) : r?.num_voo;
   const horario = a.ida_e_volta ? (volta ? r?.horario_voo_volta : r?.horario_voo_ida) : r?.horario_voo;
@@ -146,8 +181,7 @@ export function saidaAposVoo(saida?: string, voo?: string): string | undefined {
 export function saidaIncompativel(a: Agendamento, r: DadosViagem | null | undefined): SaidaIncompativel | null {
   if (!isTransfer(a.tipo)) return null;
   const volta = !!a.ida_e_volta;
-  const [origem, destino] = separarRota(a.destino, a.origem);
-  if (!volta && a.direcao !== 'out' && (a.direcao === 'in' || ehAeroporto(origem) || !ehAeroporto(destino))) return null;
+  if (!volta && (a.direcao === 'in' || (a.direcao !== 'out' && pontaAeroporto(a) !== 'destino'))) return null;
   const atual = volta ? a.hora_volta : a.hora;
   const voo = vooInformado(a, r, volta).horario;
   const sugerida = saidaAposVoo(atual, voo);

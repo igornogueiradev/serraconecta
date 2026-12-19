@@ -12,9 +12,9 @@ import { AssinaturaPad } from '@/components/AssinaturaPad';
 import { ContratoView } from '@/components/ContratoView';
 import { formatarMoeda, LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
 import type { Agendamento, HotelCidade, QuestionarioResposta } from '@/integrations/firebase/types';
-import { isTransfer, layoutTipo, labelRota, labelOrigem, formatarRota, separarRota } from '@/utils/financeiro/agendamento';
+import { isTransfer, layoutTipo, labelRota, labelOrigem, formatarRota } from '@/utils/financeiro/agendamento';
 import {
-  ATENCOES, atencoesIniciais, buscarHotel, camposAtencao, chaveLugar, comSaidaAjustada, cidadeDoTour, cidadesHospedagem, ehAeroporto, equipamentosSugeridos,
+  ATENCOES, atencoesIniciais, buscarHotel, camposAtencao, chaveLugar, comSaidaAjustada, cidadeDoTour, cidadesHospedagem, equipamentosSugeridos, pontaAeroporto, rotuloHotel,
   etapasViagem, formatarIdades, hoteisIniciais, linhasViagem, type Atencao,
 } from '@/utils/questionario';
 import { formatarCPF, validarCPF, mascararCPF } from '@/utils/cpf';
@@ -101,11 +101,15 @@ function estadoInicial(a: Agendamento, r: QuestionarioResposta | null): FormStat
 
 function dadosDoForm(a: Agendamento, f: FormState): Omit<QuestionarioResposta, 'agendamento_id' | 'owner_id'> {
   const transfer = isTransfer(a.tipo);
-  const voo = (s: SufixoVoo) => ({
-    [`num_voo${s}`]: f[`voo${s}_pendente`] ? '' : f[`num_voo${s}`].trim().toUpperCase(),
-    [`horario_voo${s}`]: f[`voo${s}_pendente`] ? '' : f[`horario_voo${s}`],
-    [`voo${s}_pendente`]: f[`voo${s}_pendente`],
-  });
+  const voo = (s: SufixoVoo) => {
+    const semVoo = (s === '_volta' ? a.volta_aeroporto : a.ida_aeroporto) === false;
+    const vazio = semVoo || f[`voo${s}_pendente`];
+    return {
+      [`num_voo${s}`]: vazio ? '' : f[`num_voo${s}`].trim().toUpperCase(),
+      [`horario_voo${s}`]: vazio ? '' : f[`horario_voo${s}`],
+      [`voo${s}_pendente`]: !semVoo && f[`voo${s}_pendente`],
+    };
+  };
   const hoteis = f.hoteis.map(h => ({ ...h, hotel: h.hotel.trim() }));
   return {
     nome: f.nome.trim(),
@@ -407,12 +411,12 @@ export default function QuestionarioCliente() {
   const cidadeTour = cidadeDoTour(agendamento);
   const hotelTour = buscarHotel(form.hoteis, cidadeTour);
   const sugestao = equipamentosSugeridos(form.idades.filter(i => i !== '').map(Number));
-  const [origemIda, destinoIda] = separarRota(agendamento.destino, agendamento.origem);
-  const [origemVolta, destinoVolta] = separarRota(agendamento.destino_volta, agendamento.origem_volta);
 
-  function blocoVoo(s: SufixoVoo, origem: string, destino: string) {
-    const chegada = ehAeroporto(origem);
-    const partida = !chegada && ehAeroporto(destino);
+  function blocoVoo(s: SufixoVoo) {
+    if ((s === '_volta' ? agendamento!.volta_aeroporto : agendamento!.ida_aeroporto) === false) return null;
+    const ponta = pontaAeroporto(agendamento!, s === '_volta');
+    const chegada = ponta === 'origem';
+    const partida = ponta === 'destino';
     const sentido = chegada ? 'de chegada' : partida ? 'de partida' : s === '_ida' ? 'da ida' : s === '_volta' ? 'da volta' : '';
     const pendente = form[`voo${s}_pendente`];
     const obrigatorio = (chegada || partida) && !pendente;
@@ -580,10 +584,10 @@ export default function QuestionarioCliente() {
           <hr className="border-slate-100" />
           <h2 className="font-semibold text-slate-700">Sua viagem</h2>
 
-          {transfer && blocoVoo(agendamento.ida_e_volta ? '_ida' : '', origemIda, destinoIda)}
+          {transfer && blocoVoo(agendamento.ida_e_volta ? '_ida' : '')}
 
           {form.hoteis.map((h, i) => (
-            <Campo key={h.cidade} label={`Hotel ou endereço em ${h.cidade}`}
+            <Campo key={h.cidade} label={rotuloHotel(h.cidade)}
               ajuda="Se ainda não souber, deixe em branco e nos avise depois.">
               <input value={h.hotel} placeholder="Nome do hotel ou endereço completo" className={inputCls}
                 onChange={e => set('hoteis', form.hoteis.map((x, j) => (j === i ? { ...x, hotel: e.target.value } : x)))} />
@@ -626,7 +630,7 @@ export default function QuestionarioCliente() {
             </Campo>
           )}
 
-          {transfer && agendamento.ida_e_volta && blocoVoo('_volta', origemVolta, destinoVolta)}
+          {transfer && agendamento.ida_e_volta && blocoVoo('_volta')}
 
           <hr className="border-slate-100" />
           <h2 className="font-semibold text-slate-700">Passageiros</h2>

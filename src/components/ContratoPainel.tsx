@@ -6,7 +6,7 @@ import { aceiteVigente, alertasContrato, contratoAplicavel, lerContrato, mesmoCo
 import { formatarCPF, validarCPF } from '@/utils/cpf';
 import { isTransfer } from '@/utils/financeiro/agendamento';
 import { atualizarAgendamento } from '@/integrations/firebase/financeiro';
-import { hoteisIniciais, saidaIncompativel } from '@/utils/questionario';
+import { hoteisIniciais, rotuloHotel, saidaIncompativel } from '@/utils/questionario';
 import { generateContratoPDF } from '@/utils/generateContratoPDF';
 import { linkWhatsApp, mensagemContrato, type MensagemContrato } from '@/utils/whatsapp';
 import type { Agendamento, QuestionarioResposta } from '@/integrations/firebase/types';
@@ -172,7 +172,7 @@ function FormCorrecao({ agendamento: a, resposta: r, onSalvar, onCancelar }: {
   onCancelar: () => void;
 }) {
   const transfer = isTransfer(a.tipo);
-  const campos: [CampoTexto, string][] = [
+  const todos: [CampoTexto, string][] = [
     ['nome', 'Nome completo'],
     ['telefone', 'Telefone'],
     ['cpf', 'CPF'],
@@ -184,6 +184,7 @@ function FormCorrecao({ agendamento: a, resposta: r, onSalvar, onCancelar }: {
     ...(a.city_tour || !transfer ? [['roteiro', 'Roteiro']] as [CampoTexto, string][] : []),
     ['observacoes', 'Observações'],
   ];
+  const campos = todos.filter(([c]) => !(c.includes('voo') && (c.endsWith('_volta') ? a.volta_aeroporto : a.ida_aeroporto) === false));
   const [textos, setTextos] = useState<Partial<Record<CampoTexto, string>>>(
     () => Object.fromEntries(campos.map(([c]) => [c, r[c] ?? ''])));
   const [hoteis, setHoteis] = useState(() => hoteisIniciais(a, r));
@@ -232,7 +233,7 @@ function FormCorrecao({ agendamento: a, resposta: r, onSalvar, onCancelar }: {
       ))}
       {hoteis.map((h, i) => (
         <label key={h.cidade} className="flex flex-col gap-1 text-xs text-slate-500">
-          Hotel ou endereço em {h.cidade}
+          {rotuloHotel(h.cidade)}
           <input value={h.hotel} className={inputCls}
             onChange={e => setHoteis(hoteis.map((x, j) => (j === i ? { ...x, hotel: e.target.value } : x)))} />
         </label>

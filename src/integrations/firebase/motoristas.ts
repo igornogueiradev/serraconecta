@@ -5,7 +5,7 @@ import {
 import { format } from 'date-fns';
 import { getRespostaPorAgendamento } from './questionario';
 import { LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
-import { EU, extraComoTransfer, trechoExtra, formatarPassageiros, formatarRota, formatarVoo, isTransfer, motoristasDoTrecho, separarRota, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
+import { EU, extraComoTransfer, trechoExtra, formatarPassageiros, formatarRota, formatarVoo, isTransfer, motoristasDoTrecho, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
 import { formatarIdades, locaisDoTrecho, vooInformado } from '@/utils/questionario';
 import type { Agendamento, AgendaMotorista, Motorista, QuestionarioResposta, ServicoMotorista } from './types';
 
@@ -146,8 +146,7 @@ function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefi
   }
   const volta = t.leg === 'volta';
   const voo = formatarVoo(vooInformado(a, r, volta));
-  const [origem, destino] = volta ? separarRota(a.destino_volta, a.origem_volta) : separarRota(a.destino, a.origem);
-  const locais = isTransfer(a.tipo) ? locaisDoTrecho(r, origem, destino) : { embarque: r?.ponto_embarque || a.origem, hotel: r?.hotel };
+  const locais = isTransfer(a.tipo) ? locaisDoTrecho(a, r, volta) : { embarque: r?.ponto_embarque || a.origem, hotel: r?.hotel };
 
   const bagagens = r ? [
     (r.bagagens_23kg ?? 0) > 0 ? `${r.bagagens_23kg}×23kg` : '',

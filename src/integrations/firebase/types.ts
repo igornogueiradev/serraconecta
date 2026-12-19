@@ -149,6 +149,8 @@ export interface Agendamento {
   criancas?: number;
   voo_ida?: LeadVoo;
   voo_volta?: LeadVoo;
+  ida_aeroporto?: boolean;
+  volta_aeroporto?: boolean;
   origem_volta?: string;
   motorista_id?: string;
   motorista_volta_id?: string;
