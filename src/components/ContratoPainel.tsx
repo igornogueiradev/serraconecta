@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { AlertTriangle, FileText, MessageCircle, Pencil, PenLine, Send, X, Check } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { assinarContrato, corrigirResposta, liberarQuestionario } from '@/integrations/firebase/questionario';
-import { aceiteVigente, alertasContrato, contratoAplicavel, lerContrato, mesmoContrato, montarContrato, nomeCompleto } from '@/utils/contrato';
+import { aceiteVigente, alertasContrato, contratoAplicavel, lerContrato, mesmoContrato, montarContrato, nomeCompleto, semAceite } from '@/utils/contrato';
 import { formatarCPF, validarCPF } from '@/utils/cpf';
 import { isTransfer } from '@/utils/financeiro/agendamento';
-import { hoteisIniciais } from '@/utils/questionario';
+import { atualizarAgendamento } from '@/integrations/firebase/financeiro';
+import { hoteisIniciais, saidaIncompativel } from '@/utils/questionario';
 import { generateContratoPDF } from '@/utils/generateContratoPDF';
 import { linkWhatsApp, mensagemContrato, type MensagemContrato } from '@/utils/whatsapp';
 import type { Agendamento, QuestionarioResposta } from '@/integrations/firebase/types';
@@ -32,7 +33,9 @@ export function ContratoPainel({ agendamento: a, resposta: r, onAlterado }: Prop
   const atual = montarContrato(a, r);
   const mudouDepois = !!assinado && !mesmoContrato(assinado, atual);
   const aguardandoCliente = !!a.questionario_edicao_habilitada;
-  const podeAssinar = !assinado && !aguardandoCliente && aceiteVigente(a, r);
+  const saida = saidaIncompativel(a, r);
+  const aceito = aceiteVigente(a, r);
+  const podeAssinar = !assinado && !aguardandoCliente && aceito && !saida;
   const alertas = assinado ? [] : alertasContrato(a, r);
 
   function abrirWhatsApp(tipo: MensagemContrato) {
@@ -92,6 +95,7 @@ export function ContratoPainel({ agendamento: a, resposta: r, onAlterado }: Prop
   const situacao = !temContrato ? null
     : assinado ? (mudouDepois ? 'O agendamento mudou depois da assinatura. O PDF continua com o texto assinado; para atualizar, peça um novo aceite.' : 'Assinado pelos dois. Envie o link para o cliente baixar.')
     : aguardandoCliente ? (a.contrato_reaceite ? 'Aguardando o cliente aceitar o contrato atualizado.' : 'Aguardando o cliente corrigir os dados e aceitar o contrato.')
+    : saida && aceito ? 'O cliente aceitou. Ajuste o horário de saída para poder assinar.'
     : podeAssinar ? 'O cliente aceitou. Confira os dados acima e assine.'
     : a.contrato_aceito ? 'O contrato mudou depois do aceite do cliente. Peça um novo aceite antes de assinar.'
     : 'O cliente ainda não aceitou este contrato.';
@@ -111,6 +115,16 @@ export function ContratoPainel({ agendamento: a, resposta: r, onAlterado }: Prop
       )}
 
       <div className="flex flex-wrap gap-2">
+        {saida && ativo && !assinado && (
+          <button disabled={ocupado} className={`${btn} bg-amber-600 text-white`}
+            onClick={() => executar(async () => {
+              await atualizarAgendamento(a.id!, { [saida.campo]: saida.sugerida });
+              await onAlterado();
+              toast({ title: `Saída alterada para ${saida.sugerida}` });
+            })}>
+            <Check size={14} /> Usar saída às {saida.sugerida}
+          </button>
+        )}
         {podeAssinar && ativo && (
           <button onClick={assinar} disabled={ocupado} className={`${btn} bg-emerald-700 text-white`}>
             <PenLine size={14} /> Assinar contrato
@@ -126,13 +140,13 @@ export function ContratoPainel({ agendamento: a, resposta: r, onAlterado }: Prop
             <MessageCircle size={14} /> Reenviar link
           </button>
         )}
-        {temContrato && ativo && !aguardandoCliente && (assinado ? mudouDepois : !podeAssinar) && (
+        {temContrato && ativo && !aguardandoCliente && (assinado ? mudouDepois : !aceito) && (
           <button onClick={() => liberar(true)} disabled={ocupado} className={`${btn} bg-blue-700 text-white`}>
             <MessageCircle size={14} /> {a.contrato_aceito ? 'Pedir novo aceite' : 'Pedir aceite'}
           </button>
         )}
         {temContrato && (
-          <button onClick={() => generateContratoPDF(assinado ?? atual)} className={`${btn} bg-slate-100 text-slate-700`}>
+          <button onClick={() => generateContratoPDF(assinado ?? (aceito ? atual : semAceite(atual)))} className={`${btn} bg-slate-100 text-slate-700`}>
             <FileText size={14} /> {assinado ? 'Baixar contrato' : 'Ver prévia'}
           </button>
         )}

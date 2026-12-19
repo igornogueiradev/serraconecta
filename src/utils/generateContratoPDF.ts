@@ -37,9 +37,10 @@ function carregarImagem(url: string, zoom = 1): Promise<Imagem> {
 export async function generateContratoPDF(c: ContratoDoc): Promise<void> {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
 
-  const [logo, assinatura] = await Promise.all([
+  const [logo, assinatura, assinaturaCliente] = await Promise.all([
     carregarImagem('/LOGO.png', 1.6).catch(() => null),
     carregarImagem('/assinatura-contratada.png').catch(() => null),
+    c.assinaturaCliente ? carregarImagem(c.assinaturaCliente).catch(() => null) : null,
   ]);
 
   doc.setFillColor(...AZUL);
@@ -170,6 +171,12 @@ export async function generateContratoPDF(c: ContratoDoc): Promise<void> {
     const altura = 22;
     const largura = (assinatura.w / assinatura.h) * altura;
     doc.addImage(assinatura.dataUrl, 'PNG', xA + colW / 2 - largura / 2, linhaY - altura + 3, largura, altura);
+  }
+  if (assinaturaCliente) {
+    const escala = Math.min((colW - 8) / assinaturaCliente.w, 20 / assinaturaCliente.h);
+    const largura = assinaturaCliente.w * escala;
+    const altura = assinaturaCliente.h * escala;
+    doc.addImage(assinaturaCliente.dataUrl, 'PNG', xB + colW / 2 - largura / 2, linhaY - altura + 1, largura, altura);
   }
   doc.setDrawColor(150, 150, 150);
   doc.setLineWidth(0.3);

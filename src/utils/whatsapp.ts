@@ -170,7 +170,7 @@ export function generateQuestionarioWhatsApp(agendamento: Agendamento): string {
     `Para confirmarmos os detalhes do seu transporte, pedimos que preencha o formulário abaixo:\n\n` +
     `${detalhes}\n\n` +
     `${link}\n\n` +
-    `Por favor, preencha com o *nome completo* e confira a quantidade de passageiros. Ao final, você lê e aceita o *contrato*. Depois de conferirmos os dados, enviamos o contrato assinado. 🎫\n\n` +
+    `Por favor, preencha com o *nome completo* e confira a quantidade de passageiros. Ao final, você lê e assina o *contrato*. Depois de conferirmos os dados, enviamos o link para baixar o contrato assinado e o voucher. 🎫\n\n` +
     `Obrigado! 🙏`;
 
   return `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
@@ -182,7 +182,7 @@ export function mensagemContrato(tipo: MensagemContrato, agendamentoId: string, 
   const primeiroNome = nome?.trim().split(' ')[0];
   const texto = {
     correcao: 'Conferimos os dados do seu agendamento e precisamos que você corrija uma informação. Abra o link, confira nome completo, passageiros e demais dados, e aceite o contrato novamente:',
-    aceite: 'O contrato do seu agendamento foi atualizado. Abra o link, leia e, se estiver tudo certo, toque em "Li e aceito o contrato":',
+    aceite: 'O contrato do seu agendamento foi atualizado. Abra o link, leia e, se estiver tudo certo, assine no final da página:',
     assinado: 'Seu contrato está assinado! ✅ Abra o link para baixar o contrato e o voucher:',
   }[tipo];
   return `${primeiroNome ? `Olá, ${primeiroNome}!` : 'Olá!'} 😊\n\n${texto}\n\n${generateQuestionarioLink(agendamentoId)}`;

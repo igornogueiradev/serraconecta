@@ -3,6 +3,7 @@ import {
   collection, deleteField, doc, getDoc, getDocs, query, where, setDoc, updateDoc,
 } from 'firebase/firestore';
 import type { Agendamento, QuestionarioResposta } from './types';
+import { saidaIncompativel } from '@/utils/questionario';
 import { aceiteVigente, assinarDoc, contratoAplicavel, mesmoContrato, montarContrato } from '@/utils/contrato';
 
 export async function getAgendamentoParaQuestionario(id: string) {
@@ -79,6 +80,7 @@ export async function assinarContrato(a: Agendamento, r: QuestionarioResposta) {
   ]);
   if (!agendamento || !resposta
     || !mesmoContrato(montarContrato(agendamento, resposta), montarContrato(a, r))
+    || saidaIncompativel(agendamento, resposta)
     || !aceiteVigente(agendamento, resposta)) {
     throw new Error('contrato-mudou');
   }

@@ -1,5 +1,5 @@
 import type { Agendamento, HotelCidade, LeadVoo, QuestionarioResposta } from '@/integrations/firebase/types';
-import { formatarRota, isTransfer, montarRota, separarRota } from '@/utils/financeiro/agendamento';
+import { formatarRota, horaSaidaParaVoo, isTransfer, montarRota, separarRota } from '@/utils/financeiro/agendamento';
 
 type DadosViagem = Partial<Pick<QuestionarioResposta, 'hotel' | 'hoteis' | 'ponto_embarque'
   | 'num_voo' | 'num_voo_ida' | 'num_voo_volta' | 'horario_voo' | 'horario_voo_ida' | 'horario_voo_volta'
@@ -128,6 +128,35 @@ export function vooInformado(a: Agendamento, r: DadosViagem | null | undefined, 
     numero: numero || base?.numero,
     horario: horario || base?.horario,
   };
+}
+
+export interface SaidaIncompativel {
+  campo: 'hora' | 'hora_volta';
+  atual: string;
+  voo: string;
+  sugerida: string;
+}
+
+export function saidaAposVoo(saida?: string, voo?: string): string | undefined {
+  if (!saida || !voo || saida < voo) return undefined;
+  const sugerida = horaSaidaParaVoo(voo);
+  return sugerida && sugerida < voo ? sugerida : undefined;
+}
+
+export function saidaIncompativel(a: Agendamento, r: DadosViagem | null | undefined): SaidaIncompativel | null {
+  if (!isTransfer(a.tipo)) return null;
+  const volta = !!a.ida_e_volta;
+  const [origem, destino] = separarRota(a.destino, a.origem);
+  if (!volta && a.direcao !== 'out' && (a.direcao === 'in' || ehAeroporto(origem) || !ehAeroporto(destino))) return null;
+  const atual = volta ? a.hora_volta : a.hora;
+  const voo = vooInformado(a, r, volta).horario;
+  const sugerida = saidaAposVoo(atual, voo);
+  return sugerida ? { campo: volta ? 'hora_volta' : 'hora', atual: atual!, voo: voo!, sugerida } : null;
+}
+
+export function comSaidaAjustada(a: Agendamento, r: DadosViagem | null | undefined): Agendamento {
+  const s = saidaIncompativel(a, r);
+  return s ? { ...a, [s.campo]: s.sugerida } : a;
 }
 
 export function linhasViagem(a: Agendamento, r: QuestionarioResposta): [string, string][] {

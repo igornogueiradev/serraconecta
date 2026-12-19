@@ -8,12 +8,13 @@ import {
 import { generateVoucherPDF } from '@/utils/generateVoucherPDF';
 import { generateContratoPDF } from '@/utils/generateContratoPDF';
 import { contratoAplicavel, entradaDoContrato, lerContrato, montarContrato, nomeCompleto, type ContratoDoc } from '@/utils/contrato';
+import { AssinaturaPad } from '@/components/AssinaturaPad';
 import { ContratoView } from '@/components/ContratoView';
 import { formatarMoeda, LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
 import type { Agendamento, HotelCidade, QuestionarioResposta } from '@/integrations/firebase/types';
 import { isTransfer, layoutTipo, labelRota, labelOrigem, formatarRota, separarRota } from '@/utils/financeiro/agendamento';
 import {
-  ATENCOES, atencoesIniciais, buscarHotel, camposAtencao, chaveLugar, cidadeDoTour, cidadesHospedagem, ehAeroporto, equipamentosSugeridos,
+  ATENCOES, atencoesIniciais, buscarHotel, camposAtencao, chaveLugar, comSaidaAjustada, cidadeDoTour, cidadesHospedagem, ehAeroporto, equipamentosSugeridos,
   etapasViagem, formatarIdades, hoteisIniciais, linhasViagem, type Atencao,
 } from '@/utils/questionario';
 import { formatarCPF, validarCPF, mascararCPF } from '@/utils/cpf';
@@ -159,7 +160,7 @@ function MiniVoucher({ agendamento: original }: { agendamento: Agendamento }) {
             {etapas.map((e, i) => (
               <div key={i}>
                 <div className="flex justify-between gap-4">
-                  <span className="opacity-80">{e.emoji} {e.titulo}</span>
+                  <span className="opacity-80">{e.emoji} {e.titulo === 'Volta' ? 'Volta (saída)' : e.titulo}</span>
                   <span className="font-medium text-right">
                     {diaCurto(e.data)}{e.hora ? `, ${e.hora}` : ''}{e.hora_fim ? ` – ${e.hora_fim}` : ''}
                   </span>
@@ -266,6 +267,7 @@ export default function QuestionarioCliente() {
   const [expirado, setExpirado] = useState(false);
   const [erro, setErro] = useState('');
   const [form, setForm] = useState<FormState>(VAZIO);
+  const [assinatura, setAssinatura] = useState('');
 
   useEffect(() => {
     if (!id) return;
@@ -333,9 +335,10 @@ export default function QuestionarioCliente() {
 
   async function salvar(aceitouContrato: boolean) {
     if (!id || !agendamento) return;
+    if (aceitouContrato && !assinatura) { setErro('Desenhe sua assinatura no quadro acima.'); return; }
     setErro('');
     setIsSaving(true);
-    const respostas = dadosDoForm(agendamento, form);
+    const respostas = { ...dadosDoForm(agendamento, form), ...(aceitouContrato ? { assinatura_cliente: assinatura } : {}) };
     const dados = {
       agendamento_id: id, owner_id: agendamento.user_id, ...respostas,
       ...(aceitouContrato ? {
@@ -347,6 +350,7 @@ export default function QuestionarioCliente() {
       await salvarResposta(id, dados, aceitouContrato);
       setResposta({ ...dados });
       setRevisandoContrato(false);
+      setAssinatura('');
       setEnviado(true);
       window.scrollTo(0, 0);
     } catch {
@@ -447,11 +451,19 @@ export default function QuestionarioCliente() {
       <FileText size={18} />
       {baixandoContrato ? 'Gerando...' : 'Baixar meu Contrato'}
     </button>
-  ) : temContrato && (enviado || agendamento.contrato_aceito) && (
+  ) : temContrato && (
     <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 mb-3 text-sm text-blue-800">
       <p className="font-semibold">Contrato em conferência</p>
-      <p>Vamos conferir os seus dados e enviar o contrato assinado pelo WhatsApp.</p>
+      <p>Vamos conferir os seus dados e enviar pelo WhatsApp o link para baixar o contrato assinado e o voucher.</p>
     </div>
+  );
+
+  const botaoVoucher = (assinado || !temContrato) && (
+    <button onClick={() => handleDownload(agendamento, resposta)} disabled={isDownloading}
+      style={{ background: '#13324a' }} className={`${btnAzul} mb-3`}>
+      <FileDown size={18} />
+      {isDownloading ? 'Gerando...' : 'Baixar meu Voucher'}
+    </button>
   );
 
   if (revisandoContrato && !enviado) {
@@ -459,17 +471,18 @@ export default function QuestionarioCliente() {
       <div className="min-h-screen bg-slate-50 px-4 py-8">
         <div className="max-w-2xl mx-auto flex flex-col gap-4">
           <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-sm text-blue-800">
-            <p className="font-semibold">{agendamento.contrato_reaceite ? 'Contrato atualizado: leia e aceite' : 'Último passo: leia o contrato'}</p>
-            <p>Confira os dados do serviço e as condições abaixo. Para concluir, toque em "Li e aceito o contrato" no final da página.</p>
+            <p className="font-semibold">{agendamento.contrato_reaceite ? 'Contrato atualizado: leia e assine' : 'Último passo: leia e assine o contrato'}</p>
+            <p>Confira os dados do serviço e as condições abaixo. Para concluir, assine no quadro no final da página e toque em "Li e aceito o contrato".</p>
           </div>
           <ContratoView contrato={montarContrato(agendamento, dadosDoForm(agendamento, form))} />
+          <AssinaturaPad onChange={v => { setAssinatura(v); if (v) setErro(''); }} />
           {erro && <p className="text-red-600 text-sm text-center">{erro}</p>}
           <button onClick={() => salvar(true)} disabled={isSaving}
             style={{ background: '#70885f' }} className={btnAzul}>
             <CheckCircle2 size={18} />
             {isSaving ? 'Enviando...' : 'Li e aceito o contrato'}
           </button>
-          <button onClick={() => { setRevisandoContrato(false); window.scrollTo(0, 0); }} disabled={isSaving}
+          <button onClick={() => { setRevisandoContrato(false); setAssinatura(''); setErro(''); window.scrollTo(0, 0); }} disabled={isSaving}
             className="w-full flex items-center justify-center gap-2 text-slate-600 font-medium py-3 rounded-2xl text-sm bg-white border border-slate-200">
             <ArrowLeft size={16} /> Voltar e corrigir meus dados
           </button>
@@ -483,7 +496,7 @@ export default function QuestionarioCliente() {
     return (
       <div className="min-h-screen bg-slate-50 px-4 py-8">
         <div className="max-w-lg mx-auto">
-          <MiniVoucher agendamento={agendamento} />
+          <MiniVoucher agendamento={comSaidaAjustada(agendamento, resposta)} />
           <div className="bg-white rounded-2xl shadow-sm p-5 mb-4">
             <div className="flex items-center gap-2 mb-4">
               <CheckCircle2 size={18} className="text-green-600" />
@@ -506,12 +519,8 @@ export default function QuestionarioCliente() {
               {resposta?.observacoes && <Row label="Obs." value={resposta.observacoes} />}
             </div>
           </div>
-          <button onClick={() => handleDownload(agendamento, resposta)} disabled={isDownloading}
-            style={{ background: '#13324a' }} className={`${btnAzul} mb-3`}>
-            <FileDown size={18} />
-            {isDownloading ? 'Gerando...' : 'Baixar meu Voucher'}
-          </button>
           {botaoContrato}
+          {botaoVoucher}
           <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-700">
             <Lock size={14} className="shrink-0" />
             <p>Para corrigir alguma informação, entre em contato com a agência.</p>
@@ -526,18 +535,14 @@ export default function QuestionarioCliente() {
     return (
       <div className="min-h-screen bg-slate-50 px-4 py-8">
         <div className="max-w-lg mx-auto">
-          <MiniVoucher agendamento={agendamento} />
+          <MiniVoucher agendamento={comSaidaAjustada(agendamento, resposta)} />
           <div className="bg-white rounded-2xl shadow-sm p-6 text-center mb-4">
             <CheckCircle2 size={48} className="mx-auto mb-3 text-green-500" />
             <h2 className="font-semibold text-slate-800 mb-1">Dados confirmados!</h2>
             <p className="text-slate-500 text-sm">Recebemos suas informações. Até logo! 🙏</p>
           </div>
-          <button onClick={() => handleDownload(agendamento, resposta)} disabled={isDownloading}
-            style={{ background: '#13324a' }} className={`${btnAzul} mb-3`}>
-            <FileDown size={18} />
-            {isDownloading ? 'Gerando...' : 'Baixar meu Voucher'}
-          </button>
           {botaoContrato}
+          {botaoVoucher}
         </div>
       </div>
     );
@@ -547,7 +552,7 @@ export default function QuestionarioCliente() {
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-8">
       <div className="max-w-lg mx-auto">
-        <MiniVoucher agendamento={agendamento} />
+        <MiniVoucher agendamento={comSaidaAjustada(agendamento, dadosDoForm(agendamento, form))} />
 
         {resposta && agendamento.questionario_edicao_habilitada && (
           <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 mb-4 text-sm text-blue-700">

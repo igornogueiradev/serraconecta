@@ -4,7 +4,7 @@ import type { Agendamento, ContratoTermos, LeadVoo, QuestionarioResposta } from 
 import { formatarMoeda } from '@/utils/financeiro/formatters';
 import { formatarRota, horaSaidaParaVoo, isTransfer, layoutTipo, montarRota, separarRota, valorTransfer } from '@/utils/financeiro/agendamento';
 import { formatarCPF } from '@/utils/cpf';
-import { cidadesHospedagem, buscarHotel, equipamentosSugeridos, hospedagens, vooInformado } from '@/utils/questionario';
+import { cidadesHospedagem, buscarHotel, equipamentosSugeridos, comSaidaAjustada, hospedagens, saidaIncompativel, vooInformado } from '@/utils/questionario';
 
 export const CONTRATADA = {
   razao_social: 'Thayná Dantas de Araújo – ME',
@@ -109,11 +109,12 @@ export interface ContratoDoc {
   assinaturaContratada?: string;
   cliente: { nome: string; cpf: string; telefone: string };
   aceite?: string;
+  assinaturaCliente?: string;
 }
 
 export type DadosCliente = Pick<QuestionarioResposta, 'nome' | 'telefone' | 'cpf' | 'adultos' | 'criancas'>
   & Partial<Pick<QuestionarioResposta, 'hotel' | 'ponto_embarque' | 'embarque_tour' | 'roteiro' | 'num_voo' | 'num_voo_ida' | 'num_voo_volta'
-    | 'hoteis' | 'horario_voo' | 'horario_voo_ida' | 'horario_voo_volta' | 'contrato_aceito_em'>>;
+    | 'hoteis' | 'horario_voo' | 'horario_voo_ida' | 'horario_voo_volta' | 'contrato_aceito_em' | 'assinatura_cliente'>>;
 
 function textoVoo(voo: LeadVoo) {
   const partes = [[voo.companhia, voo.numero].filter(Boolean).join(' '), voo.horario ? `às ${voo.horario}h` : ''].filter(Boolean);
@@ -202,6 +203,7 @@ function itensOutro(a: Agendamento, r: DadosCliente | null): BlocoContrato[] {
 }
 
 export function montarContrato(a: Agendamento, r: DadosCliente | null): ContratoDoc {
+  a = comSaidaAjustada(a, r);
   const termos = termosDoAgendamento(a);
   const temTransfer = isTransfer(a.tipo);
   const temTour = !!a.city_tour || layoutTipo(a.tipo) === 'passeio';
@@ -329,12 +331,17 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
     localData: `Gramado/RS, ${format(criado, "dd 'de' MMMM 'de' yyyy", { locale: ptBR })}.`,
     cliente: { nome, cpf, telefone },
     aceite,
+    assinaturaCliente: r?.assinatura_cliente || undefined,
   };
 }
 
 export function mesmoContrato(a: ContratoDoc, b: ContratoDoc) {
   const conteudo = (c: ContratoDoc) => JSON.stringify([c.contratada, c.contratante, c.clausulas]);
   return conteudo(a) === conteudo(b);
+}
+
+export function semAceite(c: ContratoDoc): ContratoDoc {
+  return { ...c, aceite: undefined, assinaturaCliente: undefined };
 }
 
 export function lerContrato(doc?: string): ContratoDoc | null {
@@ -374,8 +381,9 @@ export function alertasContrato(a: Agendamento, r: QuestionarioResposta): string
     alertas.push(`Crianças: o cliente informou ${r.criancas ?? 0}; no agendamento há ${a.criancas ?? 0}.`);
   }
   const horarioVolta = a.ida_e_volta ? vooInformado(a, r, true).horario : undefined;
-  if (horarioVolta && a.hora_volta && a.hora_volta >= horarioVolta && horaSaidaParaVoo(horarioVolta) <= horarioVolta) {
-    alertas.push(`Volta: a saída (${a.hora_volta}) está no horário do voo (${horarioVolta}) ou depois dele.`);
+  const saida = saidaIncompativel(a, r);
+  if (saida) {
+    alertas.push(`A saída no agendamento (${saida.atual}) está no horário do voo (${saida.voo}) ou depois dele. O contrato usa ${saida.sugerida}, 4h40 antes do voo.`);
   }
   const compararVoo = (rotulo: string, informado?: string, previsto?: string) => {
     if (informado && previsto && informado !== previsto) {

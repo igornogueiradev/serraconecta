@@ -257,6 +257,7 @@ export interface QuestionarioResposta {
   observacoes?: string;
   contrato_aceito_em?: string;
   contrato_aceito_doc?: string;
+  assinatura_cliente?: string;
   created_at?: string;
   updated_at?: string;
 }

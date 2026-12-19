@@ -52,7 +52,9 @@ export function ContratoView({ contrato: c }: { contrato: ContratoDoc }) {
             <p className="text-xs text-[#70885f]">{c.assinaturaContratada ?? 'Assina depois de conferir os seus dados.'}</p>
           </div>
           <div>
-            <div className="h-16 border-b border-slate-300" />
+            <div className="h-16 border-b border-slate-300 flex items-end justify-center">
+              {c.assinaturaCliente && <img src={c.assinaturaCliente} alt="Assinatura do contratante" className="max-h-16 max-w-full" />}
+            </div>
             <p className="font-semibold text-[#13324a] mt-2">CONTRATANTE</p>
             <p>Nome: {c.cliente.nome}</p>
             <p>CPF: {c.cliente.cpf}</p>
