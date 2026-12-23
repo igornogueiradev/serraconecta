@@ -4,7 +4,7 @@ import { format, isToday, isTomorrow } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { Phone } from 'lucide-react';
 import { getAgendaMotorista } from '@/integrations/firebase/motoristas';
-import { linkWhatsApp } from '@/utils/whatsapp';
+import { linkWhatsApp, mensagemMotorista, usuarioWhatsApp } from '@/utils/whatsapp';
 import type { AgendaMotorista, ServicoMotorista } from '@/integrations/firebase/types';
 
 function tituloDia(data: string) {
@@ -25,7 +25,7 @@ function Linha({ label, valor }: { label: string; valor?: string }) {
   );
 }
 
-function CardServico({ s }: { s: ServicoMotorista }) {
+function CardServico({ s, motorista }: { s: ServicoMotorista; motorista: string }) {
   return (
     <div className="bg-white rounded-2xl shadow-sm p-4 flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2 mb-1">
@@ -57,11 +57,17 @@ function CardServico({ s }: { s: ServicoMotorista }) {
         <p className="text-xs text-slate-500 bg-slate-50 rounded-xl px-3 py-2">Cliente: {s.observacao_cliente}</p>
       )}
       {[s.cliente_telefone, s.cliente_telefone_extra].filter(Boolean).map((tel, i) => (
-        <a key={i} href={linkWhatsApp(tel, `Olá${i === 0 && s.cliente_nome ? `, ${s.cliente_nome.split(' ')[0]}` : ''}! Sou o motorista do ${i === 0 ? 'seu transfer' : `transfer de ${s.cliente_nome ?? 'vocês'}`}.`)}
+        <a key={i} href={linkWhatsApp(tel, mensagemMotorista(s, motorista, i === 0))}
           target="_blank" rel="noreferrer"
+          onClick={() => { const u = usuarioWhatsApp(tel); if (u) navigator.clipboard?.writeText(u).catch(() => {}); }}
           className="mt-2 flex items-center justify-center gap-1.5 text-sm text-green-700 bg-green-50 hover:bg-green-100 rounded-xl py-2 font-medium">
           <Phone size={14} /> {tel}{i > 0 ? ' (outro contato)' : ''}
         </a>
+      ))}
+      {[s.cliente_telefone, s.cliente_telefone_extra].filter(t => usuarioWhatsApp(t)).map((tel, i) => (
+        <p key={`u${i}`} className="text-xs text-slate-500 text-center">
+          {tel} é um usuário do WhatsApp: ao tocar, o usuário é copiado. Escolha o contato e cole na busca.
+        </p>
       ))}
     </div>
   );
@@ -122,7 +128,7 @@ export default function MotoristaAgenda() {
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide px-1">
               {tituloDia(dia)} · {dia.split('-').reverse().join('/')}
             </p>
-            {proximos.filter(s => s.data === dia).map((s, i) => <CardServico key={i} s={s} />)}
+            {proximos.filter(s => s.data === dia).map((s, i) => <CardServico key={i} s={s} motorista={agenda.motorista_nome} />)}
           </div>
         ))}
 

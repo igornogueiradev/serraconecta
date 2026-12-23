@@ -165,6 +165,7 @@ export interface Agendamento {
   contrato_reaceite?: boolean;
   contrato_assinado?: { em: string; doc: string };
   cliente_sincronizado?: boolean;
+  avaliacao_pedida?: boolean;
   trechos_extras?: TrechoExtra[];
   status: StatusAgendamento;
   observacao?: string;

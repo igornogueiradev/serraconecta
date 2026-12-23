@@ -73,16 +73,17 @@ export default function NovaReceita() {
       }));
 
     const vParticular = valorParticular ? parseFloat(valorParticular) : undefined;
-    const temReceita = ganhosPorApp.length > 0 || (vParticular && vParticular > 0);
+    const rodou = ganhosPorApp.length > 0 || (!!vParticular && vParticular > 0);
+    const soComissao = !rodou && (parseFloat(comissao) > 0 || parseFloat(gorjeta) > 0);
 
-    if (!temReceita) { setErro('Informe pelo menos um valor de receita.'); return; }
-    if (!kmTotal || parseFloat(kmTotal) < 0) { setErro('Informe o km total rodado.'); return; }
+    if (!rodou && !soComissao) { setErro('Informe pelo menos um valor de receita.'); return; }
+    if (rodou && (!kmTotal || parseFloat(kmTotal) < 0)) { setErro('Informe o km total rodado.'); return; }
 
     try {
       setSalvando(true);
       await salvarReceita({
         data,
-        kmTotal: parseFloat(kmTotal),
+        kmTotal: kmTotal ? parseFloat(kmTotal) : 0,
         ganhosPorApp,
         valorParticular: vParticular,
         pedagioParticular: temPedagio && pedagioParticular ? parseFloat(pedagioParticular) : undefined,
@@ -237,6 +238,7 @@ export default function NovaReceita() {
 
         <div className="bg-white rounded-2xl p-4 shadow-sm flex flex-col gap-3">
           <p className="text-sm font-semibold text-slate-700">Comissão (opcional)</p>
+          <p className="text-xs text-slate-400 -mt-2">Serviço repassado em que o cliente paga direto ao colega: lance só a sua comissão, sem km.</p>
           <div className="flex items-center gap-2">
             <span className="text-slate-400 text-sm">R$</span>
             <input type="number" inputMode="decimal" placeholder="0,00" value={comissao}
@@ -244,7 +246,7 @@ export default function NovaReceita() {
               className="flex-1 border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
           {comissao && parseFloat(comissao) > 0 && (
-            <input type="text" placeholder="Descrição (ex: Hotel Serra Azul)" value={comissaoDescricao}
+            <input type="text" placeholder="Descrição (ex: repasse Carlos – transfer da Ana)" value={comissaoDescricao}
               onChange={e => setComissaoDescricao(e.target.value)}
               className="border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           )}

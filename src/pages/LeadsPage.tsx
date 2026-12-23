@@ -4,6 +4,7 @@ import { Users2, Phone, CalendarDays, ChevronDown, CheckCircle2, Clock, Star } f
 import { useLeads } from '@/hooks/useLeads';
 import type { Lead, LeadStatus, LeadVoo } from '@/integrations/firebase/types';
 import { leadParaAgendamento } from '@/utils/financeiro/agendamento';
+import { linkWhatsApp } from '@/utils/whatsapp';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
@@ -56,14 +57,13 @@ export default function LeadsPage() {
   const filtrados = filtro === 'todos' ? leads : leads.filter(l => l.status === filtro);
 
   function abrirWhatsApp(lead: Lead) {
-    const tel = lead.telefone.replace(/\D/g, '');
     const dataStr = lead.data_desejada
       ? lead.data_desejada.split('-').reverse().join('/')
       : '';
     const dataTexto = dataStr ? ` para o dia ${dataStr}` : '';
     const servicoTexto = lead.servico ? ` (${LABEL_SERVICO[lead.servico] ?? lead.servico})` : '';
     const msg = `Olá, ${lead.nome}! 👋\n\nRecebi seu pedido de orçamento${servicoTexto}${dataTexto}. Vou te passar todos os detalhes!\n\nAtenciosamente,\nIgor — Meu Executivo Gramado 🚗`;
-    window.open(`https://wa.me/55${tel}?text=${encodeURIComponent(msg)}`, '_blank');
+    window.open(linkWhatsApp(lead.telefone, msg), '_blank');
   }
 
   function converterEmAgendamento(lead: Lead) {

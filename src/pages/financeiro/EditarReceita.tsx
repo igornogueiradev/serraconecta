@@ -105,15 +105,16 @@ export default function EditarReceita() {
       }));
 
     const vParticular = valorParticular ? parseFloat(valorParticular) : undefined;
-    if (!ganhosPorApp.length && !(vParticular && vParticular > 0)) { setErro('Informe pelo menos um valor de receita.'); return; }
-    if (!kmTotal || parseFloat(kmTotal) < 0) { setErro('Informe o km total rodado.'); return; }
+    const rodou = ganhosPorApp.length > 0 || (!!vParticular && vParticular > 0);
+    if (!rodou && !(parseFloat(comissao) > 0 || parseFloat(gorjeta) > 0)) { setErro('Informe pelo menos um valor de receita.'); return; }
+    if (rodou && (!kmTotal || parseFloat(kmTotal) < 0)) { setErro('Informe o km total rodado.'); return; }
 
     const novoPedagio = temPedagio && pedagioParticular ? parseFloat(pedagioParticular) : undefined;
 
     try {
       setSalvando(true);
       await atualizarReceita(id!, {
-        data, kmTotal: parseFloat(kmTotal), ganhosPorApp,
+        data, kmTotal: kmTotal ? parseFloat(kmTotal) : 0, ganhosPorApp,
         valorParticular: vParticular, pedagioParticular: novoPedagio,
         tipoParticular: vParticular && vParticular > 0 ? tipoParticular : undefined,
         destinoParticular: destinoParticular || undefined,

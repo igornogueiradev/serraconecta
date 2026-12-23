@@ -711,7 +711,7 @@ export default function QuestionarioCliente() {
             <input required value={form.nome} onChange={e => set('nome', e.target.value)}
               placeholder="Nome e sobrenome, como no documento" className={inputCls} />
           </Campo>
-          <Campo label="Telefone / WhatsApp *">
+          <Campo label="Telefone / WhatsApp *" ajuda="Número de fora do Brasil: comece com + e o código do país (ex: +54 9 11 1234-5678).">
             <input required type="tel" value={form.telefone} onChange={e => set('telefone', e.target.value)}
               placeholder="(00) 00000-0000" className={inputCls} />
           </Campo>

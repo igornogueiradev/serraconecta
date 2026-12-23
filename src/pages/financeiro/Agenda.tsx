@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PlusCircle, Pencil, Trash2, ChevronDown, CheckCircle2, XCircle, CalendarDays, FileDown, Send, ClipboardList, Users, MessageCircle } from 'lucide-react';
+import { PlusCircle, Pencil, Trash2, ChevronDown, CheckCircle2, XCircle, CalendarDays, FileDown, Send, ClipboardList, Users, MessageCircle, Star } from 'lucide-react';
 import { FinanceiroLayout } from './FinanceiroLayout';
 import { useAgendamentos } from '@/hooks/financeiro/useAgendamentos';
 import { useUserProfile } from '@/hooks/useUserProfile';
@@ -14,7 +14,7 @@ import { generateVoucherPDF } from '@/utils/generateVoucherPDF';
 import { statusContrato } from '@/utils/contrato';
 import { formatarIdades, linhasTour, linhasViagem } from '@/utils/questionario';
 import { ContratoPainel } from '@/components/ContratoPainel';
-import { generateQuestionarioWhatsApp, linkWhatsApp, mensagemConfirmacao } from '@/utils/whatsapp';
+import { generateQuestionarioWhatsApp, linkWhatsApp, mensagemAvaliacao, mensagemConfirmacao } from '@/utils/whatsapp';
 import { format, isToday, isTomorrow, startOfDay } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import type { Agendamento, QuestionarioResposta, StatusAgendamento } from '@/integrations/firebase/types';
@@ -183,6 +183,14 @@ export default function Agenda() {
     window.open(waLink, '_blank');
   }
 
+  async function handleAvaliacao(a: Agendamento) {
+    window.open(linkWhatsApp(a.clienteTelefone, mensagemAvaliacao(a, assinatura)), '_blank');
+    if (!a.avaliacao_pedida) {
+      await atualizarAgendamento(a.id!, { avaliacao_pedida: true });
+      refetch();
+    }
+  }
+
   function renderCard(item: CardItem) {
     const { agendamento: a, leg, cardKey, displayData, displayHora, displayDestino } = item;
     return (
@@ -208,6 +216,7 @@ export default function Agenda() {
         onCancelarDelete={() => setConfirmandoId(null)}
         onVoucher={() => generateVoucherPDF(a, profile)}
         onQuestionario={() => handleQuestionario(a)}
+        onAvaliacao={() => handleAvaliacao(a)}
         onAlterado={refetch}
       />
     );
@@ -306,6 +315,7 @@ interface CardProps {
   onCancelarDelete: () => void;
   onVoucher: () => void;
   onQuestionario: () => void;
+  onAvaliacao: () => void;
   onAlterado: () => Promise<void>;
 }
 
@@ -313,7 +323,7 @@ function CardAgendamento({
   agendamento: a, leg, displayData, displayHora, displayDestino, motoristaNome, assinatura, nomesEquipe,
   expandido, confirmando,
   onToggle, onEditar, onConcluir, onCancelar, onConfirmar,
-  onExcluir, onConfirmarDelete, onCancelarDelete, onVoucher, onQuestionario, onAlterado,
+  onExcluir, onConfirmarDelete, onCancelarDelete, onVoucher, onQuestionario, onAvaliacao, onAlterado,
 }: CardProps) {
   const ativo = a.status === 'agendado' || a.status === 'confirmado';
   const principal = !leg || leg === 'ida';
@@ -555,6 +565,12 @@ function CardAgendamento({
                 <button onClick={onQuestionario}
                   className="flex items-center gap-1 text-xs text-teal-600 hover:text-teal-800 py-1">
                   <Send size={14} /> Questionário
+                </button>
+              )}
+              {principal && a.status !== 'cancelado' && (a.status === 'concluido' || displayData < format(new Date(), 'yyyy-MM-dd')) && (
+                <button onClick={onAvaliacao}
+                  className="flex items-center gap-1 text-xs text-amber-600 hover:text-amber-800 py-1 font-medium">
+                  <Star size={14} /> {a.avaliacao_pedida ? 'Avaliação pedida ✓ (reenviar)' : 'Pedir avaliação'}
                 </button>
               )}
               <button onClick={onVoucher}

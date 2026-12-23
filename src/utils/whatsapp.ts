@@ -2,7 +2,7 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { diaDoTrecho, diaTour, extraComoTransfer, formatarPassageiros, formatarRota, isTransfer, layoutTipo, trechoExtra, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
 import { etapasViagem, locaisDoTrecho, respostaDoDia, vooInformado } from '@/utils/questionario';
-import type { Agendamento, QuestionarioResposta } from '@/integrations/firebase/types';
+import type { Agendamento, QuestionarioResposta, ServicoMotorista } from '@/integrations/firebase/types';
 
 export function generateWhatsAppLink(
   phoneNumber: string,
@@ -138,11 +138,73 @@ export function generateOwnerWhatsAppLink(
   return `https://wa.me/55${cleanPhone}?text=${encodeURIComponent(message)}`;
 }
 
+export function usuarioWhatsApp(contato?: string) {
+  const t = (contato ?? '').trim();
+  return /[a-z]/i.test(t) && t.replace(/\D/g, '').length < 8 ? t : undefined;
+}
+
+export function numeroWhatsApp(telefone?: string) {
+  const bruto = (telefone ?? '').trim();
+  if (!bruto || usuarioWhatsApp(bruto)) return '';
+  let digitos = bruto.replace(/\D/g, '');
+  const internacional = bruto.startsWith('+') || digitos.startsWith('00');
+  if (digitos.startsWith('00')) digitos = digitos.slice(2);
+  if (!internacional && digitos.startsWith('0') && digitos.length >= 11) digitos = digitos.replace(/^0+/, '');
+  if (!internacional && (digitos.length === 10 || digitos.length === 11)) digitos = `55${digitos}`;
+  return digitos.length >= 8 ? digitos : '';
+}
+
 export function linkWhatsApp(telefone: string | undefined, mensagem: string): string {
-  let digitos = (telefone ?? '').replace(/\D/g, '');
-  if (digitos.length === 10 || digitos.length === 11) digitos = `55${digitos}`;
+  const digitos = numeroWhatsApp(telefone);
   const texto = encodeURIComponent(mensagem);
   return digitos ? `https://wa.me/${digitos}?text=${texto}` : `https://api.whatsapp.com/send?text=${texto}`;
+}
+
+export function mensagemMotorista(s: ServicoMotorista, motorista: string, principal: boolean): string {
+  const primeiro = (n?: string) => n?.trim().split(' ')[0];
+  const d = new Date(`${s.data}T12:00:00`);
+  const dia = format(d, 'EEEE, dd/MM', { locale: ptBR });
+  const tour = /tour|passeio/i.test(s.tipo);
+  const servico = tour ? `o seu ${s.tipo === 'City Tour' ? 'City Tour' : 'passeio'}`
+    : s.trecho === 'IN' ? 'o seu transfer de chegada' : s.trecho === 'OUT' ? 'o seu transfer de volta' : 'o seu transfer';
+  const linhas = [
+    `📅 ${dia.charAt(0).toUpperCase()}${dia.slice(1)} às ${s.hora}${s.hora_fim ? ` (até ${s.hora_fim})` : ''}`,
+    s.rota ? `${tour ? '🗺️' : '📍'} ${s.rota}` : '',
+    s.embarque ? `🏨 Embarque: ${s.embarque}` : '',
+    s.hotel && !tour ? `🏨 Destino: ${s.hotel}` : '',
+    s.voo ? `✈️ Voo ${s.voo}` : '',
+  ].filter(Boolean);
+  const chegada = s.trecho === 'IN' && !!s.voo;
+  const abertura = principal
+    ? `Olá${primeiro(s.cliente_nome) ? `, ${primeiro(s.cliente_nome)}` : ''}! Tudo bem? 😊\nSou ${primeiro(motorista)}, motorista da Meu Executivo Gramado, e vou fazer ${servico}:`
+    : `Olá! Tudo bem? 😊\nSou ${primeiro(motorista)}, motorista da Meu Executivo Gramado, e vou fazer ${servico.replace('o seu', 'o')}${s.cliente_nome ? ` de ${s.cliente_nome}` : ''}:`;
+  const fecho = chegada
+    ? 'Vou acompanhar o voo e estarei esperando no desembarque. No dia te passo o modelo e a placa do carro.'
+    : 'Estarei no local combinado no horário. No dia te passo o modelo e a placa do carro.';
+  return [abertura, '', ...linhas, '', fecho, 'Qualquer coisa, me chame por aqui!'].join('\n');
+}
+
+export const LINK_AVALIACAO_GOOGLE = 'https://g.page/r/CVidCWkl0ZCJEAE/review';
+
+export function mensagemAvaliacao(a: Agendamento, assinatura: string): string {
+  const primeiro = a.clienteNome?.trim().split(' ')[0];
+  const layout = layoutTipo(a.tipo);
+  const tour = layout === 'transfer' && (a.city_tours?.length || a.city_tour);
+  const servico = layout === 'transfer' ? (tour ? 'transfer e city tour' : 'transfer') : layout === 'passeio' ? 'passeio' : 'atendimento';
+  return [
+    `Olá${primeiro ? `, ${primeiro}` : ''}! 😊`,
+    '',
+    `Obrigado por escolher a Meu Executivo Gramado para o seu ${servico} na Serra Gaúcha. Foi um prazer receber você!`,
+    '',
+    'Uma avaliação no Google ajuda muito o nosso trabalho e outras pessoas a nos encontrarem. Leva menos de um minuto:',
+    '',
+    `⭐ ${LINK_AVALIACAO_GOOGLE}`,
+    '',
+    'E se algo não saiu como você esperava, responda esta mensagem. Queremos saber para melhorar.',
+    '',
+    'Até a próxima vinda à Serra! 🚗',
+    assinatura,
+  ].join('\n');
 }
 
 export function generateQuestionarioLink(agendamentoId: string): string {

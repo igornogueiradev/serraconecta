@@ -90,6 +90,12 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 - Contrato com 1 dia sai idêntico ao anterior (não invalida aceites); com mais dias lista "1º dia", "2º dia"...
 - Questionário mostra cada etapa (`etapasViagem()`) com Embarque e Destino explícitos: aeroporto fixo + voo dentro da etapa; hospedagem (nome + endereço) pedida na primeira vez que a cidade aparece
 
+### WhatsApp, avaliação e comissão (dez/2026)
+- `numeroWhatsApp()`: com "+" ou "00" é internacional (sem 55); 10/11 dígitos sem "+" recebem 55. `usuarioWhatsApp()`: contato com letras = nome de usuário → abre o WhatsApp só com o texto (na página do motorista o usuário é copiado)
+- Página do motorista: botão do cliente abre com `mensagemMotorista()` (nome do motorista, data, rota, embarque, voo; carro e placa ficam para o dia)
+- Agenda: "Pedir avaliação" em serviços concluídos ou passados → `mensagemAvaliacao()` com link do Google; marca `agendamento.avaliacao_pedida`
+- Receita só de comissão (repasse em que o cliente paga direto ao colega): aceita sem km e sem corrida
+
 ### Contrato do cliente (dez/2026)
 - Todos os tipos (`contratoAplicavel()`); em "Outro" a descrição do agendamento é o "Tipo de serviço" e a hora extra fica a acordar; texto em `src/utils/contrato.ts` (`montarContrato()`), contratada fixa em `CONTRATADA` (Thayná Dantas de Araújo – ME)
 - PDF A4: `src/utils/generateContratoPDF.ts`; tela: `src/components/ContratoView.tsx`; assinatura da contratada em `public/assinatura-contratada.png`
