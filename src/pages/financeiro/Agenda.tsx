@@ -214,7 +214,7 @@ export default function Agenda() {
         onExcluir={() => setConfirmandoId(a.id!)}
         onConfirmarDelete={() => confirmarDelete(a.id!)}
         onCancelarDelete={() => setConfirmandoId(null)}
-        onVoucher={() => generateVoucherPDF(a, profile)}
+        onVoucher={async () => generateVoucherPDF(a, null, a.questionario_respondido ? await getRespostaPorAgendamento(a.id!) : null)}
         onQuestionario={() => handleQuestionario(a)}
         onAvaliacao={() => handleAvaliacao(a)}
         onAlterado={refetch}

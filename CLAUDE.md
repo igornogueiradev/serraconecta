@@ -136,7 +136,8 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 - `src/utils/financeiro/formatters.ts` — `toLocalDate()` helper, formatadores de moeda/data
 
 ### Geração de Voucher PDF
-- `src/utils/generateVoucherPDF.ts` — jsPDF, layout com cabeçalho, código `SC-XXXXXXXX`
+- `src/utils/generateVoucherPDF.ts` — jsPDF, largura 105 mm e altura variável, código `SC-XXXXXXXX`: cartão do passageiro, linha do tempo por etapa (embarque/destino com o hotel do cliente, voo, roteiro), passageiros e bagagem, pagamento. Sem bloco "Importante" (Igor pode querer depois); sem dados de carro/motorista
+- O botão da Agenda gera igual ao do cliente (busca a resposta do questionário)
 - `src/pages/financeiro/Agenda.tsx` — botão "Gerar Voucher" em cada card expandido
 
 ### Questionário do Cliente
