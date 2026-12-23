@@ -174,14 +174,11 @@ export function mensagemMotorista(s: ServicoMotorista, motorista: string, princi
     s.hotel && !tour ? `🏨 Destino: ${s.hotel}` : '',
     s.voo ? `✈️ Voo ${s.voo}` : '',
   ].filter(Boolean);
-  const chegada = s.trecho === 'IN' && !!s.voo;
   const abertura = principal
     ? `Olá${primeiro(s.cliente_nome) ? `, ${primeiro(s.cliente_nome)}` : ''}! Tudo bem? 😊\nSou ${primeiro(motorista)}, motorista da Meu Executivo Gramado, e vou fazer ${servico}:`
     : `Olá! Tudo bem? 😊\nSou ${primeiro(motorista)}, motorista da Meu Executivo Gramado, e vou fazer ${servico.replace('o seu', 'o')}${s.cliente_nome ? ` de ${s.cliente_nome}` : ''}:`;
-  const fecho = chegada
-    ? 'Vou acompanhar o voo e estarei esperando no desembarque. No dia te passo o modelo e a placa do carro.'
-    : 'Estarei no local combinado no horário. No dia te passo o modelo e a placa do carro.';
-  return [abertura, '', ...linhas, '', fecho, 'Qualquer coisa, me chame por aqui!'].join('\n');
+  const fecho = 'Este é o meu contato direto: se tiver qualquer dúvida, é só me chamar por aqui.';
+  return [abertura, '', ...linhas, '', fecho].join('\n');
 }
 
 export const LINK_AVALIACAO_GOOGLE = 'https://g.page/r/CVidCWkl0ZCJEAE/review';
