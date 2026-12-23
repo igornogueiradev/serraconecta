@@ -12,7 +12,8 @@ import type { Agendamento, AgendamentoCityTour, LeadVoo, StatusAgendamento, Tipo
 
 export type DadosAgendamento = Omit<Agendamento,
   'id' | 'user_id' | 'created_at' | 'questionario_enviado' | 'questionario_respondido' | 'questionario_edicao_habilitada'
-  | 'contrato_termos' | 'contrato_aceito' | 'contrato_reaceite' | 'contrato_assinado' | 'cliente_sincronizado' | 'avaliacao_pedida'>;
+  | 'contrato_termos' | 'contrato_aceito' | 'contrato_reaceite' | 'contrato_assinado' | 'cliente_sincronizado' | 'avaliacao_pedida'
+  | 'questionario_enviado_em' | 'lembrete_questionario_em' | 'contrato_enviado_em' | 'confirmacoes'>;
 
 const STATUS_OPTIONS: StatusAgendamento[] = ['agendado', 'confirmado', 'concluido', 'cancelado'];
 const VOO_VAZIO = { companhia: '', numero: '', horario: '' };

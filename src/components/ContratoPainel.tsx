@@ -40,6 +40,9 @@ export function ContratoPainel({ agendamento: a, resposta: r, onAlterado }: Prop
 
   function abrirWhatsApp(tipo: MensagemContrato) {
     window.open(linkWhatsApp(r.telefone || a.clienteTelefone, mensagemContrato(tipo, a.id!, r.nome || a.clienteNome)), '_blank');
+    if (tipo === 'assinado' && !a.contrato_enviado_em) {
+      atualizarAgendamento(a.id!, { contrato_enviado_em: new Date().toISOString() }).then(onAlterado).catch(() => {});
+    }
   }
 
   async function executar(acao: () => Promise<void>) {

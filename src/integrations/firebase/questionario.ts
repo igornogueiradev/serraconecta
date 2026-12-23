@@ -57,6 +57,7 @@ export async function liberarQuestionario(agendamentoId: string, apenasAceite: b
     contrato_aceito: false,
     contrato_reaceite: apenasAceite,
     contrato_assinado: deleteField(),
+    contrato_enviado_em: deleteField(),
   });
 }
 

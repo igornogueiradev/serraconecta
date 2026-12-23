@@ -124,6 +124,12 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 - Contrato: "Busca em hotel ou endereço" com tolerância de 30 min (`TOLERANCIA_ENDERECO_MIN`) e depois `espera_transfer` por hora; só entra quando o campo existe, para não mudar contratos já aceitos
 - Formulário: "Aeroporto" com hotel na ponta do voo não salva (sugere "Aeroporto POA"); trechos fora de ordem geram aviso e confirmação
 
+### Fluxo de atendimento e calendário (dez/2026)
+- `src/utils/atendimento.ts`: `pendencias()` dá o próximo passo de cada serviço ativo e futuro: enviar questionário → lembrar (2 dias sem resposta, `LEMBRETE_DIAS`) → conferir e assinar → enviar contrato e voucher → confirmar com o cliente (48h antes, por trecho, `CONFIRMAR_HORAS`) → pedir avaliação (do dia seguinte até 7 dias, `AVALIACAO_DIAS`)
+- Entrada e conclusão/saldo ficam manuais (em "Mais ações" do card)
+- Campos: `questionario_enviado_em`, `lembrete_questionario_em`, `contrato_enviado_em`, `confirmacoes { [chaveTrecho]: data }` (`'principal'` quando não há trecho)
+- Agenda: faixa laranja com o botão do passo + "Já fiz"; chip "N pendências" filtra; busca por nome, destino ou dígitos do telefone; visão Lista / Semana / Mês (componente `Calendario`)
+
 ### Parcerias (dez/2026)
 - `parcerias/{id}` (nome, telefone?, informacoes? em texto livre) — parques, lojas etc. com comissão por indicação; só o dono lê/escreve
 - `src/pages/ParceriasPage.tsx` (`/parcerias`): busca por nome (ignora acento/maiúscula), ordem alfabética; CRUD em `src/integrations/firebase/parcerias.ts`

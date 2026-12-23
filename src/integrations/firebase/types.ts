@@ -166,6 +166,10 @@ export interface Agendamento {
   contrato_assinado?: { em: string; doc: string };
   cliente_sincronizado?: boolean;
   avaliacao_pedida?: boolean;
+  questionario_enviado_em?: string;
+  lembrete_questionario_em?: string;
+  contrato_enviado_em?: string;
+  confirmacoes?: Record<string, string>;
   trechos_extras?: TrechoExtra[];
   status: StatusAgendamento;
   observacao?: string;

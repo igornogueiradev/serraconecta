@@ -232,7 +232,24 @@ export function generateQuestionarioWhatsApp(agendamento: Agendamento): string {
     `Por favor, preencha com o *nome completo* e confira a quantidade de passageiros. Ao final, você lê e assina o *contrato*. Depois de conferirmos os dados, enviamos o link para baixar o contrato assinado e o voucher. 🎫\n\n` +
     `Obrigado! 🙏`;
 
-  return `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
+  return linkWhatsApp(agendamento.clienteTelefone, message);
+}
+
+export function mensagemLembrete(a: Agendamento, assinatura: string): string {
+  const primeiro = a.clienteNome?.trim().split(' ')[0];
+  const etapas = etapasViagem(a);
+  const quando = (etapas.length ? etapas : [{ data: a.data, hora: a.hora }])
+    .map(e => formatarDataBR(e.data).slice(0, 5)).filter((d, i, l) => l.indexOf(d) === i).join(', ');
+  return [
+    `Olá${primeiro ? `, ${primeiro}` : ''}! Tudo bem? 😊`,
+    '',
+    `Passando para lembrar do formulário da sua reserva (${quando}). Leva poucos minutos e assim deixamos tudo pronto para você:`,
+    '',
+    generateQuestionarioLink(a.id!),
+    '',
+    'Qualquer dúvida, é só me chamar por aqui.',
+    assinatura,
+  ].join('\n');
 }
 
 export type MensagemContrato = 'correcao' | 'aceite' | 'assinado';
