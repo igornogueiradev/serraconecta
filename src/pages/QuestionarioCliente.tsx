@@ -12,13 +12,19 @@ import { AssinaturaPad } from '@/components/AssinaturaPad';
 import { ContratoView } from '@/components/ContratoView';
 import { formatarMoeda, LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
 import type { Agendamento, HotelCidade, QuestionarioResposta } from '@/integrations/firebase/types';
-import { isTransfer, layoutTipo, labelRota, labelOrigem, formatarRota } from '@/utils/financeiro/agendamento';
+import { diasDoServico, isTransfer, layoutTipo, labelRota, labelOrigem, formatarRota } from '@/utils/financeiro/agendamento';
 import {
-  ATENCOES, atencoesIniciais, buscarHotel, camposAtencao, chaveLugar, comSaidaAjustada, cidadeDoTour, cidadesHospedagem, equipamentosSugeridos, pontaAeroporto, rotuloHotel,
-  etapasViagem, formatarIdades, hoteisIniciais, linhasViagem, type Atencao,
+  ATENCOES, atencoesIniciais, buscarHotel, camposAtencao, chaveLugar, comSaidaAjustada, cidadeDoTour, cidadesHospedagem, ehEndereco, equipamentosSugeridos, pontaAeroporto,
+  etapasViagem, formatarIdades, hoteisIniciais, linhasTour, linhasViagem, respostaDoDia, type Atencao, type EtapaViagem,
 } from '@/utils/questionario';
 import { formatarCPF, validarCPF, mascararCPF } from '@/utils/cpf';
 import { FileDown, FileText, Lock, CheckCircle2, ArrowLeft, Minus, Plus } from 'lucide-react';
+
+interface DiaForm {
+  embarque: string;
+  padrao: boolean;
+  roteiro: string;
+}
 
 const VAZIO = {
   nome: '', telefone: '', telefone_extra: '', cpf: '', ponto_embarque: '',
@@ -28,7 +34,7 @@ const VAZIO = {
   num_voo_volta: '', horario_voo_volta: '', voo_volta_pendente: false,
   adultos: 1, criancas: 0, idades: [] as string[], cadeirinha: 0, elevacao: 0,
   bagagens_23kg: 0, bagagens_10kg: 0, bolsas: 0,
-  roteiro: '', embarque_tour: '', tour_no_hotel: false,
+  dias: [] as DiaForm[],
   atencao: [] as Atencao[], atencao_detalhe: '',
   observacoes: '',
 };
@@ -42,14 +48,38 @@ function diaCurto(data: string) {
   return `${d}/${m} (${DIAS[new Date(`${data}T12:00:00`).getDay()]})`;
 }
 
+function diasIniciais(a: Agendamento, r: QuestionarioResposta | null, hoteis: HotelCidade[]): DiaForm[] {
+  const transfer = isTransfer(a.tipo);
+  const cidades = cidadesHospedagem(a);
+  const dias = diasDoServico(a);
+  const embarques = dias.map((t, i) => (r ? respostaDoDia(a, r, i).embarque ?? '' : t.embarque ?? ''));
+  return dias.map((t, i) => {
+    const roteiro = r ? respostaDoDia(a, r, i).roteiro ?? '' : t.roteiro ?? '';
+    if (transfer) {
+      const cidade = cidadeDoTour(a, i);
+      const nomeDeCidade = cidades.some(c => chaveLugar(c) === chaveLugar(embarques[i]));
+      const embarque = !r && nomeDeCidade ? '' : embarques[i];
+      const padrao = !!cidade && (!embarque || embarque === buscarHotel(hoteis, cidade));
+      return { embarque: padrao ? '' : embarque, padrao, roteiro };
+    }
+    const padrao = i > 0 && (!embarques[i] || chaveLugar(embarques[i]) === chaveLugar(embarques[0]));
+    return { embarque: padrao ? '' : embarques[i], padrao, roteiro };
+  });
+}
+
+function embarquesDosDias(a: Agendamento, f: FormState, hoteis: HotelCidade[]) {
+  const transfer = isTransfer(a.tipo);
+  const lista: string[] = [];
+  f.dias.forEach((d, i) => {
+    if (!d.padrao) lista.push(d.embarque.trim());
+    else lista.push(transfer ? buscarHotel(hoteis, cidadeDoTour(a, i)) ?? '' : lista[0] ?? '');
+  });
+  return lista;
+}
+
 function estadoInicial(a: Agendamento, r: QuestionarioResposta | null): FormState {
   const hoteis = hoteisIniciais(a, r);
-  const hotelTour = buscarHotel(hoteis, cidadeDoTour(a));
-  const previsto = a.city_tour?.embarque ?? '';
-  const nomeDeCidade = cidadesHospedagem(a).some(c => chaveLugar(c) === chaveLugar(previsto));
-  const embarque = r ? r.embarque_tour ?? '' : nomeDeCidade ? '' : previsto;
-  const tour_no_hotel = !!cidadeDoTour(a) && (!embarque || embarque === hotelTour);
-  const comum = { hoteis, embarque_tour: tour_no_hotel ? '' : embarque, tour_no_hotel };
+  const comum = { hoteis, dias: diasIniciais(a, r, hoteis) };
   if (!r) {
     return {
       ...VAZIO,
@@ -66,7 +96,6 @@ function estadoInicial(a: Agendamento, r: QuestionarioResposta | null): FormStat
       adultos: a.adultos ?? 1,
       criancas: a.criancas ?? 0,
       idades: Array(a.criancas ?? 0).fill(''),
-      roteiro: layoutTipo(a.tipo) === 'passeio' ? (a.destino ?? '') : (a.city_tour?.roteiro ?? ''),
     };
   }
   const criancas = r.criancas ?? 0;
@@ -94,7 +123,6 @@ function estadoInicial(a: Agendamento, r: QuestionarioResposta | null): FormStat
     bagagens_23kg: r.bagagens_23kg ?? 0,
     bagagens_10kg: r.bagagens_10kg ?? 0,
     bolsas: r.bolsas ?? 0,
-    roteiro: r.roteiro ?? '',
     ...atencoesIniciais(r),
     observacoes: r.observacoes ?? '',
   };
@@ -112,6 +140,9 @@ function dadosDoForm(a: Agendamento, f: FormState): Omit<QuestionarioResposta, '
     };
   };
   const hoteis = f.hoteis.map(h => ({ ...h, hotel: h.hotel.trim() }));
+  const embarques = embarquesDosDias(a, f, hoteis);
+  const dias = f.dias.map((d, i) => ({ embarque: embarques[i], roteiro: d.roteiro.trim() }));
+  const passeio = layoutTipo(a.tipo) === 'passeio';
   return {
     nome: f.nome.trim(),
     telefone: f.telefone.trim(),
@@ -119,7 +150,7 @@ function dadosDoForm(a: Agendamento, f: FormState): Omit<QuestionarioResposta, '
     cpf: f.cpf,
     hotel: '',
     hoteis,
-    ponto_embarque: transfer ? '' : f.ponto_embarque.trim(),
+    ponto_embarque: transfer ? '' : passeio ? dias[0]?.embarque ?? '' : f.ponto_embarque.trim(),
     ...(!transfer ? {} : a.ida_e_volta ? { ...voo('_ida'), ...voo('_volta') } : voo('')),
     adultos: f.adultos,
     criancas: f.criancas,
@@ -129,8 +160,9 @@ function dadosDoForm(a: Agendamento, f: FormState): Omit<QuestionarioResposta, '
     bagagens_23kg: f.bagagens_23kg,
     bagagens_10kg: f.bagagens_10kg,
     bolsas: f.bolsas,
-    roteiro: f.roteiro.trim(),
-    embarque_tour: f.tour_no_hotel ? buscarHotel(hoteis, cidadeDoTour(a)) ?? '' : f.embarque_tour.trim(),
+    roteiro: dias[0]?.roteiro ?? '',
+    embarque_tour: transfer ? dias[0]?.embarque ?? '' : '',
+    dias_tour: dias,
     ...camposAtencao(f.atencao, f.atencao_detalhe),
     observacoes: f.observacoes.trim(),
   };
@@ -283,7 +315,7 @@ export default function QuestionarioCliente() {
 
       const momentos = [`${ag.data}T${ag.hora || '00:00'}`];
       if (ag.ida_e_volta && ag.data_volta) momentos.push(`${ag.data_volta}T${ag.hora_volta || '00:00'}`);
-      if (ag.city_tour?.data) momentos.push(`${ag.city_tour.data}T${ag.city_tour.hora || '00:00'}`);
+      diasDoServico(ag).forEach(t => { if (t.data) momentos.push(`${t.data}T${t.hora || '00:00'}`); });
       ag.trechos_extras?.forEach(t => momentos.push(`${t.data}T${t.hora}`));
       const ultimo = momentos.sort().pop()!;
       if (new Date(`${ultimo}:00`) < new Date()) {
@@ -408,10 +440,9 @@ export default function QuestionarioCliente() {
 
   const bloqueado = !!agendamento.questionario_respondido && !agendamento.questionario_edicao_habilitada;
   const transfer = isTransfer(agendamento.tipo);
-  const comTour = transfer && !!agendamento.city_tour;
+  const passeio = layoutTipo(agendamento.tipo) === 'passeio';
   const temContrato = contratoAplicavel(agendamento);
-  const cidadeTour = cidadeDoTour(agendamento);
-  const hotelTour = buscarHotel(form.hoteis, cidadeTour);
+  const etapas = etapasViagem(agendamento);
   const sugestao = equipamentosSugeridos(form.idades.filter(i => i !== '').map(Number));
 
   function blocoVoo(s: SufixoVoo) {
@@ -445,6 +476,113 @@ export default function QuestionarioCliente() {
             <span className="text-sm text-slate-700">Ainda não tenho os dados deste voo</span>
           </label>
         )}
+      </div>
+    );
+  }
+
+
+  const primeiraVez = new Map<string, string>();
+  etapas.forEach((e, k) => {
+    if (e.rotulo !== 'Rota') return;
+    [e.aeroportoOrigem ? '' : e.origem, e.aeroportoDestino ? '' : e.destino].forEach(l => {
+      const chave = chaveLugar(l);
+      if (chave && !primeiraVez.has(chave)) primeiraVez.set(chave, `${k}-${l === e.origem ? 'o' : 'd'}`);
+    });
+  });
+
+  function setDia(i: number, campos: Partial<DiaForm>) {
+    setForm(f => ({ ...f, dias: f.dias.map((d, j) => (j === i ? { ...d, ...campos } : d)) }));
+  }
+
+  function sufixoDoTrecho(e: EtapaViagem): SufixoVoo | null {
+    if (e.leg === 'volta') return '_volta';
+    if (e.leg === 'ida') return agendamento!.ida_e_volta ? '_ida' : '';
+    return null;
+  }
+
+  function ponto(e: EtapaViagem, k: number, papel: 'Embarque' | 'Destino') {
+    const lugar = papel === 'Embarque' ? e.origem : e.destino;
+    const aeroporto = papel === 'Embarque' ? e.aeroportoOrigem : e.aeroportoDestino;
+    if (!lugar) return null;
+    const sufixo = sufixoDoTrecho(e);
+    if (aeroporto) {
+      return (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-slate-700"><span className="text-slate-400">{papel}:</span> ✈️ {lugar}</p>
+          {sufixo !== null && blocoVoo(sufixo)}
+        </div>
+      );
+    }
+    const i = form.hoteis.findIndex(h => chaveLugar(h.cidade) === chaveLugar(lugar));
+    if (i < 0) return <p className="text-sm text-slate-700"><span className="text-slate-400">{papel}:</span> {lugar}</p>;
+    const h = form.hoteis[i];
+    if (primeiraVez.get(chaveLugar(lugar)) !== `${k}-${papel === 'Embarque' ? 'o' : 'd'}`) {
+      return (
+        <p className="text-sm text-slate-700">
+          <span className="text-slate-400">{papel}:</span> 🏨 {h.hotel.trim() || `sua hospedagem em ${h.cidade} (informada acima)`}
+        </p>
+      );
+    }
+    const rotulo = ehEndereco(h.cidade)
+      ? `${papel}: confirme o endereço (${h.cidade})`
+      : papel === 'Embarque' ? `${papel} em ${h.cidade}: onde buscamos você?` : `${papel} em ${h.cidade}: onde você vai se hospedar?`;
+    return (
+      <Campo label={rotulo} ajuda="Nome do hotel, pousada ou Airbnb e o endereço completo. Se ainda não souber, deixe em branco e nos avise depois.">
+        <input value={h.hotel} placeholder="Ex: Pousada Serra Azul, Rua Garibaldi, 152 – Centro" className={inputCls}
+          onChange={ev => set('hoteis', form.hoteis.map((x, j) => (j === i ? { ...x, hotel: ev.target.value } : x)))} />
+      </Campo>
+    );
+  }
+
+  function cardTrecho(e: EtapaViagem, k: number) {
+    const sufixo = sufixoDoTrecho(e);
+    const semAeroporto = !e.aeroportoOrigem && !e.aeroportoDestino;
+    const volta = e.leg === 'volta';
+    return (
+      <div key={k} className={`${volta ? 'bg-teal-50/60 border-teal-100' : 'bg-blue-50/60 border-blue-100'} border rounded-xl p-3 flex flex-col gap-3`}>
+        <p className={`text-sm font-semibold ${volta ? 'text-teal-800' : 'text-blue-800'}`}>
+          {e.emoji} {e.titulo} · {diaCurto(e.data)}{e.hora ? `, ${volta ? 'saída às ' : ''}${e.hora}` : ''}
+        </p>
+        {ponto(e, k, 'Embarque')}
+        {ponto(e, k, 'Destino')}
+        {semAeroporto && sufixo !== null && blocoVoo(sufixo)}
+      </div>
+    );
+  }
+
+  function cardDia(e: EtapaViagem) {
+    const i = e.dia!;
+    const d = form.dias[i];
+    if (!d) return null;
+    const cidade = transfer ? cidadeDoTour(agendamento!, i) : undefined;
+    const hotel = buscarHotel(form.hoteis, cidade);
+    const opcaoPadrao = transfer ? !!cidade : i > 0;
+    const primeiroEmbarque = form.dias[0]?.embarque.trim();
+    const textoPadrao = transfer
+      ? `Embarcar na hospedagem de ${cidade}${hotel ? ` (${hotel})` : ''}`
+      : `Mesmo local do 1º dia${primeiroEmbarque ? ` (${primeiroEmbarque})` : ''}`;
+    return (
+      <div key={`dia-${i}`} className="bg-emerald-50 border border-emerald-100 rounded-xl p-3 flex flex-col gap-3">
+        <p className="text-sm text-emerald-800 font-semibold">
+          🗺️ {passeio ? (form.dias.length > 1 ? `Passeio · ${i + 1}º dia` : 'Passeio') : 'City Tour'} · {diaCurto(e.data)}{e.hora ? `, ${e.hora}` : ''}{e.hora_fim ? ` às ${e.hora_fim}` : ''}
+        </p>
+        {e.texto && <p className="text-xs text-emerald-700 -mt-2">Roteiro previsto: {e.texto}</p>}
+        {opcaoPadrao && (
+          <label className="flex items-center gap-2 cursor-pointer select-none">
+            <input type="checkbox" checked={d.padrao} onChange={ev => setDia(i, { padrao: ev.target.checked })} className="w-4 h-4 accent-emerald-700" />
+            <span className="text-sm text-slate-700">{textoPadrao}</span>
+          </label>
+        )}
+        {(!opcaoPadrao || !d.padrao) && (
+          <Campo label="Local de embarque" ajuda="Nome do hotel, pousada ou Airbnb e o endereço completo.">
+            <input value={d.embarque} onChange={ev => setDia(i, { embarque: ev.target.value })}
+              placeholder="Ex: Hotel Serra Azul, Rua Garibaldi, 152 – Centro" className={inputCls} />
+          </Campo>
+        )}
+        <Campo label="Roteiro / lugares que quer conhecer">
+          <textarea value={d.roteiro} rows={3} onChange={ev => setDia(i, { roteiro: ev.target.value })}
+            placeholder="Ex: Cascata do Caracol, Snowland, centro de Gramado..." className={`${inputCls} resize-none`} />
+        </Campo>
       </div>
     );
   }
@@ -519,8 +657,7 @@ export default function QuestionarioCliente() {
               {!!resposta?.idades_criancas?.length && <Row label="Idades" value={formatarIdades(resposta.idades_criancas)} />}
               {(resposta?.cadeirinha ?? 0) > 0 && <Row label="Cadeirinha" value={String(resposta?.cadeirinha)} />}
               {(resposta?.elevacao ?? 0) > 0 && <Row label="Elevação" value={String(resposta?.elevacao)} />}
-              {resposta?.roteiro && <Row label="Roteiro" value={resposta.roteiro} />}
-              {resposta?.embarque_tour && <Row label="Embarque do tour" value={resposta.embarque_tour} />}
+              {resposta && linhasTour(agendamento, resposta).map(([rotulo, valor], i) => <Row key={`t${i}`} label={rotulo} value={valor} />)}
               {resposta?.item_volumoso && <Row label="Item volumoso" value={resposta.item_volumoso_desc || 'Sim'} />}
               {resposta?.mobilidade_reduzida && <Row label="Mobilidade" value={resposta.mobilidade_reduzida_desc || 'Necessita atenção'} />}
               {resposta?.observacoes && <Row label="Obs." value={resposta.observacoes} />}
@@ -591,53 +728,15 @@ export default function QuestionarioCliente() {
           <hr className="border-slate-100" />
           <h2 className="font-semibold text-slate-700">Sua viagem</h2>
 
-          {transfer && blocoVoo(agendamento.ida_e_volta ? '_ida' : '')}
+          {transfer && <p className="text-xs text-slate-500 -mt-2">Confira cada etapa e informe onde buscamos e onde deixamos você.</p>}
+          {(transfer || passeio) && etapas.map((e, k) => (e.dia !== undefined ? cardDia(e) : cardTrecho(e, k)))}
 
-          {form.hoteis.map((h, i) => (
-            <Campo key={h.cidade} label={rotuloHotel(h.cidade)}
-              ajuda="Se ainda não souber, deixe em branco e nos avise depois.">
-              <input value={h.hotel} placeholder="Nome do hotel ou endereço completo" className={inputCls}
-                onChange={e => set('hoteis', form.hoteis.map((x, j) => (j === i ? { ...x, hotel: e.target.value } : x)))} />
-            </Campo>
-          ))}
-
-          {!transfer && (
+          {!transfer && !passeio && (
             <Campo label="Hotel / local de encontro">
               <input value={form.ponto_embarque} onChange={e => set('ponto_embarque', e.target.value)}
                 placeholder="Nome do hotel ou endereço" className={inputCls} />
             </Campo>
           )}
-
-          {comTour && (
-            <div className="bg-emerald-50 rounded-xl p-3 flex flex-col gap-3">
-              <p className="text-sm text-emerald-800 font-medium">🗺️ City Tour, {diaCurto(agendamento.city_tour!.data)}</p>
-              {cidadeTour && (
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input type="checkbox" checked={form.tour_no_hotel} onChange={e => set('tour_no_hotel', e.target.checked)} className="w-4 h-4 accent-emerald-700" />
-                  <span className="text-sm text-slate-700">Embarcar no hotel de {cidadeTour}{hotelTour ? ` (${hotelTour})` : ''}</span>
-                </label>
-              )}
-              {!form.tour_no_hotel && (
-                <Campo label="Local de embarque do passeio">
-                  <input value={form.embarque_tour} onChange={e => set('embarque_tour', e.target.value)}
-                    placeholder="Hotel ou endereço" className={inputCls} />
-                </Campo>
-              )}
-              <Campo label="Roteiro / lugares que quer conhecer">
-                <textarea value={form.roteiro} rows={3} onChange={e => set('roteiro', e.target.value)}
-                  placeholder="Ex: Cascata do Caracol, Snowland..." className={`${inputCls} resize-none`} />
-              </Campo>
-            </div>
-          )}
-
-          {layoutTipo(agendamento.tipo) === 'passeio' && (
-            <Campo label="Roteiro / pontos de interesse">
-              <textarea value={form.roteiro} rows={3} onChange={e => set('roteiro', e.target.value)}
-                placeholder="Ex: Cascata do Caracol, Snowland, centro de Gramado..." className={`${inputCls} resize-none`} />
-            </Campo>
-          )}
-
-          {transfer && agendamento.ida_e_volta && blocoVoo('_volta')}
 
           <hr className="border-slate-100" />
           <h2 className="font-semibold text-slate-700">Passageiros</h2>

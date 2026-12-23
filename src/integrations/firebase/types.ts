@@ -124,6 +124,7 @@ export interface AgendamentoCityTour {
   embarque?: string;
   roteiro?: string;
   valor?: number;
+  motoristas?: string[];
 }
 
 export interface Agendamento {
@@ -158,6 +159,7 @@ export interface Agendamento {
   motoristas_volta?: string[];
   city_tour?: AgendamentoCityTour;
   motoristas_tour?: string[];
+  city_tours?: AgendamentoCityTour[];
   contrato_termos?: ContratoTermos;
   contrato_aceito?: boolean;
   contrato_reaceite?: boolean;
@@ -218,6 +220,11 @@ export interface AgendaMotorista {
   servicos: ServicoMotorista[];
 }
 
+export interface RespostaDia {
+  embarque?: string;
+  roteiro?: string;
+}
+
 export interface HotelCidade {
   cidade: string;
   hotel: string;
@@ -257,6 +264,7 @@ export interface QuestionarioResposta {
   item_volumoso_desc?: string;
   roteiro?: string;
   embarque_tour?: string;
+  dias_tour?: RespostaDia[];
   mobilidade_reduzida?: boolean;
   mobilidade_reduzida_desc?: string;
   observacoes?: string;

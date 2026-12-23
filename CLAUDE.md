@@ -83,6 +83,13 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 - Site: "Horário do voo de volta" grava em `voo_volta.horario`; `transfer.hora_volta` de leads antigos é tratado como horário do voo
 - Lead "Transfer + City Tour" vira um agendamento só (`leadParaAgendamento()`); questionário pede `embarque_tour` e roteiro
 
+### City Tour em vários dias (dez/2026)
+- `city_tours[] { data, hora, hora_fim?, embarque?, roteiro?, valor?, motoristas? }` substitui `city_tour` + `motoristas_tour` (lidos por `diasTour()` e convertidos ao editar). No Transfer são os dias de tour; no Passeio são os dias 2 em diante (dia 1 = campos principais)
+- Trechos `tour-N` (= `diasTour(a)[N]`); `diasDoServico()` lista todos os dias (passeio inclui o dia 1); `valorTransfer()` = total − soma dos valores dos dias
+- Resposta: `dias_tour[] { embarque, roteiro }` alinhado com `diasDoServico()`; `respostaDoDia()` lê, com fallback para `embarque_tour`/`ponto_embarque`/`roteiro` (ainda gravados para o dia 1)
+- Contrato com 1 dia sai idêntico ao anterior (não invalida aceites); com mais dias lista "1º dia", "2º dia"...
+- Questionário mostra cada etapa (`etapasViagem()`) com Embarque e Destino explícitos: aeroporto fixo + voo dentro da etapa; hospedagem (nome + endereço) pedida na primeira vez que a cidade aparece
+
 ### Contrato do cliente (dez/2026)
 - Todos os tipos (`contratoAplicavel()`); em "Outro" a descrição do agendamento é o "Tipo de serviço" e a hora extra fica a acordar; texto em `src/utils/contrato.ts` (`montarContrato()`), contratada fixa em `CONTRATADA` (Thayná Dantas de Araújo – ME)
 - PDF A4: `src/utils/generateContratoPDF.ts`; tela: `src/components/ContratoView.tsx`; assinatura da contratada em `public/assinatura-contratada.png`

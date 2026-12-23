@@ -4,9 +4,9 @@ import { useToast } from '@/hooks/use-toast';
 import { assinarContrato, corrigirResposta, liberarQuestionario } from '@/integrations/firebase/questionario';
 import { aceiteVigente, alertasContrato, contratoAplicavel, lerContrato, mesmoContrato, montarContrato, nomeCompleto, semAceite } from '@/utils/contrato';
 import { formatarCPF, validarCPF } from '@/utils/cpf';
-import { isTransfer } from '@/utils/financeiro/agendamento';
+import { diasDoServico, isTransfer, layoutTipo } from '@/utils/financeiro/agendamento';
 import { atualizarAgendamento } from '@/integrations/firebase/financeiro';
-import { hoteisIniciais, rotuloHotel, saidaIncompativel } from '@/utils/questionario';
+import { hoteisIniciais, respostaDoDia, rotuloHotel, saidaIncompativel } from '@/utils/questionario';
 import { generateContratoPDF } from '@/utils/generateContratoPDF';
 import { linkWhatsApp, mensagemContrato, type MensagemContrato } from '@/utils/whatsapp';
 import type { Agendamento, QuestionarioResposta } from '@/integrations/firebase/types';
@@ -172,6 +172,8 @@ function FormCorrecao({ agendamento: a, resposta: r, onSalvar, onCancelar }: {
   onCancelar: () => void;
 }) {
   const transfer = isTransfer(a.tipo);
+  const passeio = layoutTipo(a.tipo) === 'passeio';
+  const diasServico = diasDoServico(a);
   const todos: [CampoTexto, string][] = [
     ['nome', 'Nome completo'],
     ['telefone', 'Telefone'],
@@ -180,15 +182,17 @@ function FormCorrecao({ agendamento: a, resposta: r, onSalvar, onCancelar }: {
     ...(transfer && a.ida_e_volta
       ? [['num_voo_ida', 'Voo de chegada'], ['horario_voo_ida', 'Horário do voo de chegada'], ['num_voo_volta', 'Voo de volta'], ['horario_voo_volta', 'Horário do voo de volta']] as [CampoTexto, string][]
       : transfer ? [['num_voo', 'Voo'], ['horario_voo', 'Horário do voo']] as [CampoTexto, string][]
-      : [['ponto_embarque', 'Embarque']] as [CampoTexto, string][]),
-    ...(a.city_tour ? [['embarque_tour', 'Embarque do tour']] as [CampoTexto, string][] : []),
-    ...(a.city_tour || !transfer ? [['roteiro', 'Roteiro']] as [CampoTexto, string][] : []),
+      : passeio ? [] : [['ponto_embarque', 'Embarque'], ['roteiro', 'Roteiro']] as [CampoTexto, string][]),
     ['observacoes', 'Observações'],
   ];
   const campos = todos.filter(([c]) => !(c.includes('voo') && (c.endsWith('_volta') ? a.volta_aeroporto : a.ida_aeroporto) === false));
   const [textos, setTextos] = useState<Partial<Record<CampoTexto, string>>>(
     () => Object.fromEntries(campos.map(([c]) => [c, r[c] ?? ''])));
   const [hoteis, setHoteis] = useState(() => hoteisIniciais(a, r));
+  const [dias, setDias] = useState(() => diasServico.map((_, i) => {
+    const d = respostaDoDia(a, r, i);
+    return { embarque: d.embarque ?? '', roteiro: d.roteiro ?? '' };
+  }));
   const [idades, setIdades] = useState((r.idades_criancas ?? []).join(', '));
   const [adultos, setAdultos] = useState(String(r.adultos));
   const [criancas, setCriancas] = useState(String(r.criancas ?? 0));
@@ -209,6 +213,11 @@ function FormCorrecao({ agendamento: a, resposta: r, onSalvar, onCancelar }: {
       await onSalvar({ ...textos, nome: textos.nome!.trim(), adultos: nAdultos, criancas: nCriancas,
         ...(listaIdades.length || r.idades_criancas ? { idades_criancas: listaIdades } : {}),
         ...(hoteis.length ? { hoteis: hoteis.map(h => ({ ...h, hotel: h.hotel.trim() })), hotel: '', ponto_embarque: '' } : {}),
+        ...(dias.length ? {
+          dias_tour: dias.map(d => ({ embarque: d.embarque.trim(), roteiro: d.roteiro.trim() })),
+          roteiro: dias[0].roteiro.trim(),
+          ...(passeio ? { ponto_embarque: dias[0].embarque.trim() } : { embarque_tour: dias[0].embarque.trim() }),
+        } : {}),
         ...(textos.num_voo ? { voo_pendente: false } : {}),
         ...(textos.num_voo_ida ? { voo_ida_pendente: false } : {}),
         ...(textos.num_voo_volta ? { voo_volta_pendente: false } : {}),
@@ -239,6 +248,22 @@ function FormCorrecao({ agendamento: a, resposta: r, onSalvar, onCancelar }: {
             onChange={e => setHoteis(hoteis.map((x, j) => (j === i ? { ...x, hotel: e.target.value } : x)))} />
         </label>
       ))}
+      {dias.map((d, i) => {
+        const titulo = `${passeio ? 'Passeio' : 'City Tour'}${dias.length > 1 ? ` ${diasServico[i].data.split('-').reverse().slice(0, 2).join('/')}` : ''}`;
+        const mudar = (campos: Partial<typeof d>) => setDias(dias.map((x, j) => (j === i ? { ...x, ...campos } : x)));
+        return (
+          <div key={i} className="flex flex-col gap-2 bg-emerald-50 rounded-lg p-2">
+            <label className="flex flex-col gap-1 text-xs text-slate-500">
+              {titulo}: embarque
+              <input value={d.embarque} onChange={e => mudar({ embarque: e.target.value })} className={inputCls} />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-slate-500">
+              {titulo}: roteiro
+              <input value={d.roteiro} onChange={e => mudar({ roteiro: e.target.value })} className={inputCls} />
+            </label>
+          </div>
+        );
+      })}
       <div className="flex gap-2">
         <label className="flex-1 flex flex-col gap-1 text-xs text-slate-500">
           Adultos

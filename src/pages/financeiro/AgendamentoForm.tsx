@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { format } from 'date-fns';
+import { addDays, format } from 'date-fns';
 import { useMotoristas } from '@/hooks/useMotoristas';
 import { LABEL_TIPO_AGENDAMENTO, LABEL_STATUS } from '@/utils/financeiro/formatters';
-import { TIPOS_AGENDAMENTO, ROTEIROS, EU, layoutTipo, montarRota, separarRota, motoristasDoTrecho, horaSaidaParaVoo, valorTransfer } from '@/utils/financeiro/agendamento';
+import { TIPOS_AGENDAMENTO, ROTEIROS, EU, diasTour, layoutTipo, montarRota, separarRota, motoristasDoTrecho, horaSaidaParaVoo, valorTransfer } from '@/utils/financeiro/agendamento';
 import { ehAeroporto, ehEndereco, nomeAeroporto, saidaAposVoo, sugereAeroporto } from '@/utils/questionario';
 import { entradaDoContrato } from '@/utils/contrato';
 import { useUserProfile } from '@/hooks/useUserProfile';
 import { formatarMoeda } from '@/utils/financeiro/formatters';
-import type { Agendamento, LeadVoo, StatusAgendamento, TipoAgendamento, TrechoExtra } from '@/integrations/firebase/types';
+import type { Agendamento, AgendamentoCityTour, LeadVoo, StatusAgendamento, TipoAgendamento, TrechoExtra } from '@/integrations/firebase/types';
 
 export type DadosAgendamento = Omit<Agendamento,
   'id' | 'user_id' | 'created_at' | 'questionario_enviado' | 'questionario_respondido' | 'questionario_edicao_habilitada'
@@ -36,6 +36,29 @@ function vooParaDados(voo: typeof VOO_VAZIO): LeadVoo | undefined {
     horario: voo.horario || undefined,
   };
   return dados.companhia || dados.numero || dados.horario ? dados : undefined;
+}
+
+interface TourForm {
+  data: string;
+  hora: string;
+  hora_fim: string;
+  embarque: string;
+  roteiro: string;
+  roteiroLivre: boolean;
+  motoristas: string[];
+  valor: string;
+}
+
+function tourParaForm(t: AgendamentoCityTour): TourForm {
+  return {
+    data: t.data ?? '', hora: t.hora ?? '', hora_fim: t.hora_fim ?? '', embarque: t.embarque ?? '', roteiro: t.roteiro ?? '',
+    roteiroLivre: !!t.roteiro && !ROTEIROS.includes(t.roteiro),
+    motoristas: t.motoristas?.length ? t.motoristas : [EU], valor: t.valor !== undefined ? String(t.valor) : '',
+  };
+}
+
+function diaSeguinte(data: string) {
+  return data ? format(addDays(new Date(`${data}T12:00:00`), 1), 'yyyy-MM-dd') : '';
 }
 
 function Campo({ label, children }: { label: string; children: ReactNode }) {
@@ -76,16 +99,8 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
   const [destinoVolta, setDestinoVolta] = useState(destinoVoltaInicial);
   const [motoristasIda, setMotoristasIda] = useState<string[]>(motoristasDoTrecho(inicial));
   const [motoristasVolta, setMotoristasVolta] = useState<string[]>(motoristasDoTrecho(inicial, 'volta'));
-  const tourInicial = inicial.city_tour;
-  const [incluirTour, setIncluirTour] = useState(!!tourInicial);
-  const [tourData, setTourData] = useState(tourInicial?.data ?? '');
-  const [tourHora, setTourHora] = useState(tourInicial?.hora ?? '');
-  const [tourHoraFim, setTourHoraFim] = useState(tourInicial?.hora_fim ?? '');
-  const [tourEmbarque, setTourEmbarque] = useState(tourInicial?.embarque ?? '');
-  const [tourRoteiro, setTourRoteiro] = useState(tourInicial?.roteiro ?? '');
-  const [tourRoteiroLivre, setTourRoteiroLivre] = useState(!!tourInicial?.roteiro && !ROTEIROS.includes(tourInicial.roteiro));
-  const [motoristasTour, setMotoristasTour] = useState<string[]>(motoristasDoTrecho(inicial, 'tour'));
-  const [valorTour, setValorTour] = useState(tourInicial?.valor ? String(tourInicial.valor) : '');
+  const [tours, setTours] = useState<TourForm[]>(() => diasTour(inicial).map(tourParaForm));
+  const [incluirTour, setIncluirTour] = useState(layoutInicial === 'transfer' && diasTour(inicial).length > 0);
   const [extras, setExtras] = useState<TrechoExtra[]>(inicial.trechos_extras ?? []);
   const [idaAeroporto, setIdaAeroporto] = useState(inicial.ida_aeroporto);
   const [voltaAeroporto, setVoltaAeroporto] = useState(inicial.volta_aeroporto);
@@ -129,20 +144,42 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
 
   const soEu = (lista: string[]) => lista.length === 1 && lista[0] === EU;
   const comTour = layout === 'transfer' && incluirTour;
+  const comDias = comTour || (layout === 'passeio' && tours.length > 0);
   const numero = (v: string) => (v ? parseFloat(v) || 0 : 0);
-  const valorTotal = numero(valorCombinado) + (comTour ? numero(valorTour) : 0);
+  const valorTotal = numero(valorCombinado) + (comDias ? tours.reduce((soma, t) => soma + numero(t.valor), 0) : 0);
   const entradaContrato = entradaDoContrato({
     valorCombinado: valorTotal, entrada_combinada: numero(entradaCombinada) || undefined, contrato_termos: inicial.contrato_termos ?? termosPerfil,
   });
   const pago = numero(adiantamentoPago);
   const entradaDiferente = valorTotal > 0 && pago > 0 && pago < valorTotal && Math.abs(pago - entradaContrato.valor) >= 0.01;
 
+  function novoDia(lista: TourForm[]): TourForm {
+    const ultimo = lista[lista.length - 1];
+    if (layout === 'passeio') {
+      return {
+        data: diaSeguinte(ultimo?.data ?? data), hora: ultimo?.hora ?? hora, hora_fim: ultimo?.hora_fim ?? horaFim,
+        embarque: ultimo?.embarque ?? origem, roteiro: '', roteiroLivre: false, motoristas: ultimo?.motoristas ?? motoristasIda, valor: '',
+      };
+    }
+    return {
+      data: ultimo ? diaSeguinte(ultimo.data) : data, hora: ultimo?.hora ?? '', hora_fim: ultimo?.hora_fim ?? '',
+      embarque: ultimo?.embarque ?? destino, roteiro: '', roteiroLivre: false, motoristas: ultimo?.motoristas ?? motoristasIda, valor: '',
+    };
+  }
+
   function marcarTour(marcado: boolean) {
     setIncluirTour(marcado);
-    if (!marcado) return;
-    if (!tourData) setTourData(data);
-    if (!tourEmbarque.trim()) setTourEmbarque(destino);
-    if (soEu(motoristasTour)) setMotoristasTour(motoristasIda);
+    if (marcado && !tours.length) setTours([novoDia([])]);
+  }
+
+  function mudarTour(i: number, campos: Partial<TourForm>) {
+    setTours(tours.map((t, j) => (j === i ? { ...t, ...campos } : t)));
+  }
+
+  function removerTour(i: number) {
+    const novos = tours.filter((_, j) => j !== i);
+    setTours(novos);
+    if (!novos.length) setIncluirTour(false);
   }
 
   function mudarExtras(novos: TrechoExtra[]) {
@@ -224,6 +261,8 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
     if (layoutTipo(novo) !== layout) {
       setDestino('');
       setRoteiroLivre(false);
+      setTours([]);
+      setIncluirTour(false);
     }
     setTipo(novo);
   }
@@ -247,9 +286,11 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
       setErro(`A ${hotelNaVolta ? 'volta' : 'ida'} está marcada como Aeroporto, mas com um hotel no lugar dele. Corrija o local ou marque Hotel / endereço.`);
       return;
     }
-    const tour = transfer && incluirTour;
-    if (tour && !tourData) { setErro('Informe a data do city tour.'); return; }
-    if (tour && !tourHora) { setErro('Informe o horário de início do city tour.'); return; }
+    const faltaDia = comDias ? tours.findIndex(t => !t.data || !t.hora) : -1;
+    if (faltaDia >= 0) {
+      setErro(`Informe a data e o horário de início do ${transfer ? 'city tour' : 'passeio'} (${transfer ? `dia ${faltaDia + 1}` : `dia ${faltaDia + 2}`}).`);
+      return;
+    }
 
     if (entradaCombinada && numero(entradaCombinada) > valorTotal) { setErro('A entrada combinada não pode ser maior que o valor total.'); return; }
 
@@ -278,14 +319,17 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
       volta_aeroporto: voltar ? voltaAeroporto ?? (inicial.id && inicial.ida_e_volta ? undefined : voltaComVoo) : undefined,
       voo_ida: transfer && idaComVoo ? vooParaDados(vooIda) : undefined,
       voo_volta: voltar && voltaComVoo ? vooParaDados(vooVolta) : undefined,
-      city_tour: tour ? {
-        data: tourData,
-        hora: tourHora,
-        hora_fim: tourHoraFim || undefined,
-        embarque: tourEmbarque.trim() || undefined,
-        roteiro: tourRoteiro.trim() || undefined,
-        valor: valorTour ? numero(valorTour) : undefined,
-      } : undefined,
+      city_tour: undefined,
+      city_tours: comDias
+        ? tours
+          .map(t => ({
+            data: t.data, hora: t.hora, hora_fim: t.hora_fim || undefined,
+            embarque: t.embarque.trim() || undefined, roteiro: t.roteiro.trim() || undefined,
+            valor: t.valor ? numero(t.valor) : undefined,
+            motoristas: soEu(t.motoristas) ? undefined : t.motoristas,
+          }))
+          .sort((x, y) => (x.data + x.hora).localeCompare(y.data + y.hora))
+        : undefined,
       trechos_extras: transfer && extras.length
         ? extras
           .map(t => ({
@@ -294,8 +338,8 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
           }))
           .sort((x, y) => (x.data + x.hora).localeCompare(y.data + y.hora))
         : undefined,
-      motoristas_tour: tour && !soEu(motoristasTour) ? motoristasTour : undefined,
-      valorCombinado: valorCombinado || (tour && valorTour) ? numero(valorCombinado) + (tour ? numero(valorTour) : 0) : undefined,
+      motoristas_tour: undefined,
+      valorCombinado: valorCombinado || (comDias && tours.some(t => t.valor)) ? valorTotal : undefined,
       entrada_combinada: numero(entradaCombinada) || undefined,
       adiantamentoPago: adiantamentoPago ? parseFloat(adiantamentoPago) : undefined,
       observacao: observacao.trim() || undefined,
@@ -366,6 +410,52 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
               onChange={e => setVoo({ ...voo, horario: e.target.value })} className={inputCls} />
           </Campo>
         </div>
+      </div>
+    );
+  }
+
+  function cardDia(t: TourForm, i: number, titulo: string) {
+    return (
+      <div key={i} className="bg-emerald-50 rounded-2xl p-4 flex flex-col gap-3 border border-emerald-100">
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wide">{titulo}</p>
+          <button type="button" onClick={() => removerTour(i)} className="text-xs text-red-500 hover:text-red-700 font-medium py-1">
+            Remover
+          </button>
+        </div>
+        <Campo label="Roteiro">
+          <select value={t.roteiroLivre ? 'personalizado' : t.roteiro}
+            onChange={e => {
+              const livre = e.target.value === 'personalizado';
+              mudarTour(i, { roteiroLivre: livre, roteiro: livre ? '' : e.target.value });
+            }} className={inputCls}>
+            <option value="">Selecione</option>
+            {ROTEIROS.map(r => <option key={r} value={r}>{r}</option>)}
+            <option value="personalizado">Personalizado</option>
+          </select>
+        </Campo>
+        {t.roteiroLivre && (
+          <Campo label="Descreva o roteiro">
+            <input type="text" placeholder="Ex: Caracol, Snowland e centro de Gramado" value={t.roteiro}
+              onChange={e => mudarTour(i, { roteiro: e.target.value })} className={inputCls} />
+          </Campo>
+        )}
+        <Campo label="Local de embarque">
+          <input type="text" placeholder="Hotel ou endereço" value={t.embarque}
+            onChange={e => mudarTour(i, { embarque: e.target.value })} className={inputCls} />
+        </Campo>
+        <Campo label="Data *">
+          <input type="date" value={t.data} min={data} onChange={e => mudarTour(i, { data: e.target.value })} className={inputCls} />
+        </Campo>
+        <div className="flex gap-3">
+          <Campo label="Início *">
+            <input type="time" value={t.hora} onChange={e => mudarTour(i, { hora: e.target.value })} className={inputCls} />
+          </Campo>
+          <Campo label="Término previsto">
+            <input type="time" value={t.hora_fim} onChange={e => mudarTour(i, { hora_fim: e.target.value })} className={inputCls} />
+          </Campo>
+        </div>
+        {campoMotorista('Motoristas deste dia', t.motoristas, v => mudarTour(i, { motoristas: v }))}
       </div>
     );
   }
@@ -533,50 +623,20 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
             </label>
           </div>
 
+          {incluirTour && tours.map((t, i) => cardDia(t, i, tours.length > 1 ? `🗺️ City Tour · dia ${i + 1}` : '🗺️ City Tour'))}
+
           {incluirTour && (
-            <div className="bg-emerald-50 rounded-2xl p-4 flex flex-col gap-3 border border-emerald-100">
-              <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wide">🗺️ City Tour</p>
-              <Campo label="Roteiro">
-                <select value={tourRoteiroLivre ? 'personalizado' : tourRoteiro}
-                  onChange={e => {
-                    const livre = e.target.value === 'personalizado';
-                    setTourRoteiroLivre(livre);
-                    setTourRoteiro(livre ? '' : e.target.value);
-                  }} className={inputCls}>
-                  <option value="">Selecione</option>
-                  {ROTEIROS.map(r => <option key={r} value={r}>{r}</option>)}
-                  <option value="personalizado">Personalizado</option>
-                </select>
-              </Campo>
-              {tourRoteiroLivre && (
-                <Campo label="Descreva o roteiro">
-                  <input type="text" placeholder="Ex: Caracol, Snowland e centro de Gramado" value={tourRoteiro}
-                    onChange={e => setTourRoteiro(e.target.value)} className={inputCls} />
-                </Campo>
-              )}
-              <Campo label="Local de embarque">
-                <input type="text" placeholder="Hotel ou endereço" value={tourEmbarque}
-                  onChange={e => setTourEmbarque(e.target.value)} className={inputCls} />
-              </Campo>
-              <Campo label="Data do city tour *">
-                <input type="date" value={tourData} onChange={e => setTourData(e.target.value)} className={inputCls} />
-              </Campo>
-              <div className="flex gap-3">
-                <Campo label="Início *">
-                  <input type="time" value={tourHora} onChange={e => setTourHora(e.target.value)} className={inputCls} />
-                </Campo>
-                <Campo label="Término previsto">
-                  <input type="time" value={tourHoraFim} onChange={e => setTourHoraFim(e.target.value)} className={inputCls} />
-                </Campo>
-              </div>
-              {campoMotorista('Motoristas do city tour', motoristasTour, setMotoristasTour)}
-            </div>
+            <button type="button" onClick={() => setTours([...tours, novoDia(tours)])}
+              className="w-full bg-white border border-dashed border-emerald-300 text-emerald-700 text-sm font-medium py-3 rounded-2xl">
+              + Adicionar outro dia de City Tour
+            </button>
           )}
         </>
       )}
 
       {layout === 'passeio' && (
         <div className={cardCls}>
+          {tours.length > 0 && <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wide">🗺️ Passeio · dia 1</p>}
           <Campo label="Roteiro">
             <select value={roteiroLivre ? 'personalizado' : destino}
               onChange={e => {
@@ -610,8 +670,17 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
               <input type="time" value={horaFim} onChange={e => setHoraFim(e.target.value)} className={inputCls} />
             </Campo>
           </div>
-          {campoMotorista('Motoristas', motoristasIda, setMotoristasIda)}
+          {campoMotorista(tours.length ? 'Motoristas do dia 1' : 'Motoristas', motoristasIda, setMotoristasIda)}
         </div>
+      )}
+
+      {layout === 'passeio' && tours.map((t, i) => cardDia(t, i, `🗺️ Passeio · dia ${i + 2}`))}
+
+      {layout === 'passeio' && (
+        <button type="button" onClick={() => setTours([...tours, novoDia(tours)])}
+          className="w-full bg-white border border-dashed border-emerald-300 text-emerald-700 text-sm font-medium py-3 rounded-2xl">
+          + Adicionar outro dia de passeio
+        </button>
       )}
 
       {layout === 'outro' && (
@@ -640,22 +709,24 @@ export function AgendamentoForm({ inicial = {}, comStatus, textoBotao, icone, on
       )}
 
       <div className={cardCls}>
-        <Campo label={comTour ? 'Valor do transfer' : 'Valor combinado (opcional)'}>
+        <Campo label={comTour ? 'Valor do transfer' : comDias ? 'Valor do dia 1' : 'Valor combinado (opcional)'}>
           <div className="flex items-center gap-2">
             <span className="text-slate-400 text-sm">R$</span>
             <input type="number" inputMode="decimal" placeholder="0,00" value={valorCombinado}
               onChange={e => setValorCombinado(e.target.value)} className={inputCls} />
           </div>
         </Campo>
-        {comTour && (
+        {comDias && (
           <>
-            <Campo label="Valor do city tour">
-              <div className="flex items-center gap-2">
-                <span className="text-slate-400 text-sm">R$</span>
-                <input type="number" inputMode="decimal" placeholder="0,00" value={valorTour}
-                  onChange={e => setValorTour(e.target.value)} className={inputCls} />
-              </div>
-            </Campo>
+            {tours.map((t, i) => (
+              <Campo key={i} label={comTour ? `Valor do city tour${tours.length > 1 ? ` · dia ${i + 1}` : ''}` : `Valor do dia ${i + 2}`}>
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-400 text-sm">R$</span>
+                  <input type="number" inputMode="decimal" placeholder="0,00" value={t.valor}
+                    onChange={e => mudarTour(i, { valor: e.target.value })} className={inputCls} />
+                </div>
+              </Campo>
+            ))}
             <div className="flex justify-between items-center border-t border-slate-100 pt-2">
               <span className="text-sm font-medium text-slate-600">Total</span>
               <span className="text-sm font-semibold text-green-700">{formatarMoeda(valorTotal)}</span>

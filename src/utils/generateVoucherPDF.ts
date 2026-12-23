@@ -1,8 +1,8 @@
 import { jsPDF } from 'jspdf';
 import type { Agendamento, UserProfile, QuestionarioResposta } from '@/integrations/firebase/types';
 import { formatarMoeda, LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
-import { isTransfer, labelRota, labelOrigem, formatarPassageiros, formatarRota } from '@/utils/financeiro/agendamento';
-import { etapasViagem, formatarIdades, linhasViagem } from '@/utils/questionario';
+import { diasTour, isTransfer, labelRota, labelOrigem, formatarPassageiros, formatarRota } from '@/utils/financeiro/agendamento';
+import { etapasViagem, formatarIdades, linhasTour, linhasViagem, respostaDoDia } from '@/utils/questionario';
 import { pdfTexto } from '@/utils/pdfTexto';
 
 const VERDE = [112, 136, 95] as const;
@@ -42,7 +42,7 @@ function horaComTermino(hora: string, fim?: string) {
   return fim ? `${hora} às ${fim}` : hora;
 }
 
-function linhasPassageiro(a: Agendamento, r: QuestionarioResposta): [string, string][] {
+function linhasPassageiro(a: Agendamento, r: QuestionarioResposta, porEtapa: boolean): [string, string][] {
   const linhas: [string, string][] = [];
   if (r.nome) linhas.push(['Nome', r.nome]);
   if (r.telefone) linhas.push(['Tel.', r.telefone]);
@@ -61,8 +61,7 @@ function linhasPassageiro(a: Agendamento, r: QuestionarioResposta): [string, str
   if (bagagens.length) linhas.push(['Bag.', bagagens.join(' | ')]);
   if (r.item_volumoso) linhas.push(['Volumoso', r.item_volumoso_desc || 'Sim']);
   if (r.mobilidade_reduzida) linhas.push(['Mobilidade', r.mobilidade_reduzida_desc || 'Necessita atenção']);
-  if (r.embarque_tour) linhas.push(['Emb. do tour', r.embarque_tour]);
-  if (r.roteiro) linhas.push(['Roteiro', r.roteiro]);
+  if (!porEtapa) linhas.push(...linhasTour(a, r));
   if (r.observacoes) linhas.push(['Obs.', r.observacoes]);
   return linhas;
 }
@@ -167,7 +166,7 @@ function desenharVoucher(
     y += 5;
   }
 
-  drawRow('Tipo', `${LABEL_TIPO_AGENDAMENTO[agendamento.tipo]}${agendamento.city_tour ? ' + City Tour' : ''}`);
+  drawRow('Tipo', `${LABEL_TIPO_AGENDAMENTO[agendamento.tipo]}${isTransfer(agendamento.tipo) && diasTour(agendamento).length ? ' + City Tour' : ''}`);
   if (agendamento.clienteNome) drawRow('Cliente', agendamento.clienteNome);
 
   const etapas = etapasViagem(agendamento);
@@ -177,7 +176,12 @@ function desenharVoucher(
       drawRow('Data', formatDate(e.data));
       if (e.hora) drawRow('Hora', horaComTermino(e.hora, e.hora_fim));
       if (e.texto) drawRow(e.rotulo, e.texto);
-      if (e.embarque && !resposta?.embarque_tour) drawRow('Embarque', e.embarque);
+      if (e.dia !== undefined) {
+        const d = respostaDoDia(agendamento, resposta, e.dia);
+        const embarque = d.embarque || e.embarque;
+        if (embarque) drawRow('Embarque', embarque);
+        if (d.roteiro && d.roteiro !== e.texto) drawRow('Pontos', d.roteiro);
+      }
     }
   } else {
     drawRow('Data', formatDate(agendamento.data));
@@ -244,7 +248,7 @@ function desenharVoucher(
     y += 5;
 
     doc.setFontSize(8.5);
-    for (const [label, value] of linhasPassageiro(agendamento, resposta)) {
+    for (const [label, value] of linhasPassageiro(agendamento, resposta, etapas.length > 1)) {
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(100, 100, 100);
       doc.text(label, 10, y);

@@ -1,5 +1,5 @@
-import type { Agendamento, HotelCidade, LeadVoo, QuestionarioResposta } from '@/integrations/firebase/types';
-import { formatarRota, horaSaidaParaVoo, isTransfer, montarRota, separarRota } from '@/utils/financeiro/agendamento';
+import type { Agendamento, HotelCidade, LeadVoo, QuestionarioResposta, RespostaDia } from '@/integrations/firebase/types';
+import { diasDoServico, formatarRota, horaSaidaParaVoo, isTransfer, layoutTipo, montarRota, separarRota, trechoDoDia, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
 
 type DadosViagem = Partial<Pick<QuestionarioResposta, 'hotel' | 'hoteis' | 'ponto_embarque'
   | 'num_voo' | 'num_voo_ida' | 'num_voo_volta' | 'horario_voo' | 'horario_voo_ida' | 'horario_voo_volta'
@@ -53,9 +53,19 @@ export interface EtapaViagem {
   embarque?: string;
   aeroportoOrigem?: boolean;
   aeroportoDestino?: boolean;
+  leg: TrechoAgendamento;
+  dia?: number;
+}
+
+function etapasTour(a: Agendamento): EtapaViagem[] {
+  return diasDoServico(a).map((t, dia) => ({
+    titulo: layoutTipo(a.tipo) === 'passeio' ? 'Passeio' : 'City Tour', emoji: '🗺️', data: t.data, hora: t.hora, hora_fim: t.hora_fim,
+    rotulo: 'Roteiro', texto: t.roteiro ?? '', embarque: t.embarque, leg: trechoDoDia(a, dia), dia,
+  }));
 }
 
 export function etapasViagem(a: Agendamento): EtapaViagem[] {
+  if (layoutTipo(a.tipo) === 'passeio') return etapasTour(a);
   if (!isTransfer(a.tipo)) return [];
   const [origem, destino] = separarRota(a.destino, a.origem);
   const pontaIda = pontaAeroporto(a);
@@ -67,26 +77,20 @@ export function etapasViagem(a: Agendamento): EtapaViagem[] {
     titulo: chegada ? 'Chegada' : partida ? 'Partida' : a.ida_e_volta ? 'Ida' : 'Transfer',
     emoji: semVooIda ? '🚗' : chegada ? '🛬' : partida ? '🛫' : '🚗',
     data: a.data, hora: a.hora, rotulo: 'Rota', origem, destino, texto: formatarRota(a.destino) ?? '',
-    aeroportoOrigem: pontaIda === 'origem', aeroportoDestino: pontaIda === 'destino',
+    aeroportoOrigem: pontaIda === 'origem', aeroportoDestino: pontaIda === 'destino', leg: 'ida',
   }];
-  a.trechos_extras?.forEach(t => etapas.push({
+  a.trechos_extras?.forEach((t, i) => etapas.push({
     titulo: 'Transfer', emoji: '🚗', data: t.data, hora: t.hora, rotulo: 'Rota',
     origem: t.origem, destino: t.destino, texto: montarRota(t.origem, t.destino),
-    aeroportoOrigem: ehAeroporto(t.origem), aeroportoDestino: ehAeroporto(t.destino),
+    aeroportoOrigem: ehAeroporto(t.origem), aeroportoDestino: ehAeroporto(t.destino), leg: `extra-${i}`,
   }));
-  if (a.city_tour) {
-    const t = a.city_tour;
-    etapas.push({
-      titulo: 'City Tour', emoji: '🗺️', data: t.data, hora: t.hora, hora_fim: t.hora_fim,
-      rotulo: 'Roteiro', texto: t.roteiro ?? '', embarque: t.embarque,
-    });
-  }
+  etapas.push(...etapasTour(a));
   if (a.ida_e_volta && a.data_volta) {
     const [o, d] = separarRota(a.destino_volta, a.origem_volta);
     etapas.push({
       titulo: 'Volta', emoji: a.volta_aeroporto === false ? '🚗' : '🛫', data: a.data_volta, hora: a.hora_volta ?? '', rotulo: 'Rota',
       origem: o, destino: d, texto: formatarRota(a.destino_volta) ?? '',
-      aeroportoOrigem: pontaVolta === 'origem', aeroportoDestino: pontaVolta === 'destino',
+      aeroportoOrigem: pontaVolta === 'origem', aeroportoDestino: pontaVolta === 'destino', leg: 'volta',
     });
   }
   return etapas.sort((x, y) => (x.data + (x.hora || '99')).localeCompare(y.data + (y.hora || '99')));
@@ -105,11 +109,12 @@ export function cidadesHospedagem(a: Agendamento): string[] {
   return [...lugares.values()];
 }
 
-export function cidadeDoTour(a: Agendamento): string | undefined {
-  if (!a.city_tour) return undefined;
+export function cidadeDoTour(a: Agendamento, dia = 0): string | undefined {
+  if (!isTransfer(a.tipo)) return undefined;
   const cidades = cidadesHospedagem(a);
   const etapas = etapasViagem(a);
-  const i = etapas.findIndex(e => e.rotulo === 'Roteiro');
+  const i = etapas.findIndex(e => e.rotulo === 'Roteiro' && e.dia === dia);
+  if (i < 0) return undefined;
   const anterior = etapas.slice(0, i).reverse().find(e => e.destino)?.destino;
   const seguinte = etapas.slice(i + 1).find(e => e.origem)?.origem;
   return [anterior, seguinte].map(l => cidades.find(c => chaveLugar(c) === chaveLugar(l))).find(Boolean);
@@ -121,8 +126,7 @@ export function buscarHotel(hoteis: HotelCidade[] | undefined, cidade?: string) 
 
 export function hoteisIniciais(a: Agendamento, r: DadosViagem | null): HotelCidade[] {
   const cidades = cidadesHospedagem(a);
-  const doTour = cidadeDoTour(a);
-  const embarqueTour = a.city_tour?.embarque?.trim();
+  const tours = diasDoServico(a).map((t, dia) => ({ cidade: cidadeDoTour(a, dia), embarque: t.embarque?.trim() }));
   const origem = chaveLugar(separarRota(a.destino, a.origem)[0]);
   return cidades.map(cidade => {
     let hotel = buscarHotel(r?.hoteis, cidade) ?? '';
@@ -132,7 +136,7 @@ export function hoteisIniciais(a: Agendamento, r: DadosViagem | null): HotelCida
     }
     if (chaveLugar(hotel) === chaveLugar(cidade) && !ehEndereco(cidade)) hotel = '';
     if (!hotel && !r && ehEndereco(cidade)) hotel = cidade;
-    if (!hotel && !r && cidade === doTour && embarqueTour && ehEndereco(embarqueTour)) hotel = embarqueTour;
+    if (!hotel && !r) hotel = tours.find(t => t.cidade === cidade && t.embarque && ehEndereco(t.embarque))?.embarque ?? '';
     return { cidade, hotel };
   });
 }
@@ -197,6 +201,38 @@ export function comSaidaAjustada(a: Agendamento, r: DadosViagem | null | undefin
   return s ? { ...a, [s.campo]: s.sugerida } : a;
 }
 
+export function respostaDoDia(a: Agendamento, r: Partial<QuestionarioResposta> | null | undefined, dia: number): RespostaDia {
+  if (!r) return {};
+  if (r.dias_tour) return r.dias_tour[dia] ?? {};
+  if (dia !== 0) return {};
+  return layoutTipo(a.tipo) === 'passeio'
+    ? { embarque: r.ponto_embarque || undefined, roteiro: r.roteiro || undefined }
+    : { embarque: r.embarque_tour || undefined, roteiro: r.roteiro || undefined };
+}
+
+function diaMes(data: string) {
+  const [, m, d] = data.split('-');
+  return `${d}/${m}`;
+}
+
+export function linhasTour(a: Agendamento, r: QuestionarioResposta): [string, string][] {
+  const dias = diasDoServico(a);
+  const passeio = layoutTipo(a.tipo) === 'passeio';
+  if (dias.length <= 1) {
+    const d = respostaDoDia(a, r, 0);
+    const linhas: [string, string][] = [];
+    if (d.roteiro) linhas.push(['Roteiro', d.roteiro]);
+    if (d.embarque && !passeio) linhas.push(['Embarque do tour', d.embarque]);
+    if (!dias.length && r.roteiro && !d.roteiro) linhas.push(['Roteiro', r.roteiro]);
+    return linhas;
+  }
+  return dias.flatMap((t, i): [string, string][] => {
+    const d = respostaDoDia(a, r, i);
+    const texto = [d.embarque ? `embarque: ${d.embarque}` : '', d.roteiro ? `roteiro: ${d.roteiro}` : ''].filter(Boolean).join(' · ');
+    return texto ? [[`${passeio ? 'Passeio' : 'Tour'} ${diaMes(t.data)}`, texto]] : [];
+  });
+}
+
 export function linhasViagem(a: Agendamento, r: QuestionarioResposta): [string, string][] {
   const linhas: [string, string][] = hospedagens(r).map(h => ['Hotel', h]);
   const voo = (rotulo: string, numero?: string, horario?: string, pendente?: boolean) => {
@@ -209,7 +245,7 @@ export function linhasViagem(a: Agendamento, r: QuestionarioResposta): [string, 
     voo('Voo volta', r.num_voo_volta, r.horario_voo_volta, r.voo_volta_pendente);
   } else {
     voo('Voo', r.num_voo, r.horario_voo, r.voo_pendente);
-    if (r.ponto_embarque) linhas.push(['Embarque', r.ponto_embarque]);
+    if (r.ponto_embarque && diasDoServico(a).length <= 1) linhas.push(['Embarque', r.ponto_embarque]);
   }
   return linhas;
 }

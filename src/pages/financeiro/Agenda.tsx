@@ -7,12 +7,12 @@ import { useUserProfile } from '@/hooks/useUserProfile';
 import { atualizarAgendamento, deletarAgendamento } from '@/integrations/firebase/financeiro';
 import { atualizarClientesAssinados, getRespostaPorAgendamento } from '@/integrations/firebase/questionario';
 import { formatarMoeda, formatarData, LABEL_TIPO_AGENDAMENTO, LABEL_STATUS, COR_STATUS } from '@/utils/financeiro/formatters';
-import { isTransfer, labelRota, labelOrigem, formatarPassageiros, formatarVoo, formatarRota, montarRota, motoristasDoTrecho, temVariosTrechos, valorTransfer, EU, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
+import { diaDoTrecho, diasDoServico, diasTour, isTransfer, labelRota, labelOrigem, formatarPassageiros, formatarVoo, formatarRota, layoutTipo, montarRota, motoristasDoTrecho, temVariosTrechos, valorTransfer, EU, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
 import { useMotoristas } from '@/hooks/useMotoristas';
 import { sincronizarAgendasMotoristas } from '@/integrations/firebase/motoristas';
 import { generateVoucherPDF } from '@/utils/generateVoucherPDF';
 import { statusContrato } from '@/utils/contrato';
-import { formatarIdades, linhasViagem } from '@/utils/questionario';
+import { formatarIdades, linhasTour, linhasViagem } from '@/utils/questionario';
 import { ContratoPainel } from '@/components/ContratoPainel';
 import { generateQuestionarioWhatsApp, linkWhatsApp, mensagemConfirmacao } from '@/utils/whatsapp';
 import { format, isToday, isTomorrow, startOfDay } from 'date-fns';
@@ -87,19 +87,20 @@ function buildItems(agendamentos: Agendamento[], hoje: Date, onlyFuture: boolean
       });
     }
 
-    if (a.city_tour?.data && statusAtivo) {
-      const dataTour = startOfDay(new Date(a.city_tour.data + 'T12:00:00'));
-      const isFutureTour = dataTour >= hoje;
-      if (onlyFuture ? isFutureTour : !isFutureTour) {
+    if (statusAtivo) {
+      diasTour(a).forEach((t, i) => {
+        if (!t.data) return;
+        const futuro = startOfDay(new Date(t.data + 'T12:00:00')) >= hoje;
+        if (onlyFuture !== futuro) return;
         items.push({
           agendamento: a,
-          leg: 'tour',
-          cardKey: `${a.id}-tour`,
-          displayData: a.city_tour.data,
-          displayHora: a.city_tour.hora,
-          displayDestino: a.city_tour.roteiro,
+          leg: `tour-${i}`,
+          cardKey: `${a.id}-tour-${i}`,
+          displayData: t.data,
+          displayHora: t.hora,
+          displayDestino: t.roteiro,
         });
-      }
+      });
     }
   }
   return items;
@@ -316,7 +317,11 @@ function CardAgendamento({
 }: CardProps) {
   const ativo = a.status === 'agendado' || a.status === 'confirmado';
   const principal = !leg || leg === 'ida';
-  const tour = a.city_tour;
+  const passeio = layoutTipo(a.tipo) === 'passeio';
+  const dias = diasDoServico(a);
+  const tours = isTransfer(a.tipo) ? dias : [];
+  const ehTour = !!leg?.startsWith('tour-');
+  const numeroDia = dias.length > 1 && (ehTour || passeio) ? diaDoTrecho(a, leg) + 1 : 0;
   const [resposta, setResposta] = useState<QuestionarioResposta | null>(null);
 
   useEffect(() => {
@@ -341,8 +346,8 @@ function CardAgendamento({
 
   const direcaoEfetiva = leg === 'ida' && a.ida_e_volta ? 'in' : leg === 'volta' ? 'out' : a.direcao;
 
-  const legBadge = leg === 'tour'
-    ? <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700">🗺️ TOUR</span>
+  const legBadge = ehTour || numeroDia
+    ? <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700">🗺️ {passeio ? `DIA ${numeroDia}` : numeroDia ? `TOUR ${numeroDia}` : 'TOUR'}</span>
     : extra
     ? <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-700">📍 TRECHO</span>
     : direcaoEfetiva === 'in'
@@ -360,7 +365,7 @@ function CardAgendamento({
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-slate-800 truncate">
-            {leg === 'tour' ? 'City Tour' : `${LABEL_TIPO_AGENDAMENTO[a.tipo] ?? a.tipo}${tour ? ' + City Tour' : ''}`}
+            {ehTour && !passeio ? 'City Tour' : `${LABEL_TIPO_AGENDAMENTO[a.tipo] ?? a.tipo}${tours.length ? ' + City Tour' : ''}`}
           </p>
           <p className="text-xs text-slate-400 truncate">
             {a.clienteNome ?? ''}
@@ -396,8 +401,8 @@ function CardAgendamento({
             {temVariosTrechos(a) ? (
               <>
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-400">{a.ida_e_volta ? '🛬 IN' : isTransfer(a.tipo) ? '🚗 Transfer' : 'Serviço'}</span>
-                  <span className="text-right">{a.hora} · {formatarData(a.data)}{a.destino ? ` · ${formatarRota(a.destino)}` : ''}</span>
+                  <span className="text-slate-400">{a.ida_e_volta ? '🛬 IN' : isTransfer(a.tipo) ? '🚗 Transfer' : passeio ? '🗺️ Dia 1' : 'Serviço'}</span>
+                  <span className="text-right">{a.hora}{a.hora_fim ? `–${a.hora_fim}` : ''} · {formatarData(a.data)}{a.destino ? ` · ${formatarRota(a.destino)}` : ''}</span>
                 </div>
                 {a.trechos_extras?.map((t, i) => (
                   <div key={i} className="flex justify-between gap-2">
@@ -405,15 +410,15 @@ function CardAgendamento({
                     <span className="text-right">{t.hora} · {formatarData(t.data)} · {montarRota(t.origem, t.destino)}</span>
                   </div>
                 ))}
-                {tour && (
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-400">🗺️ Tour</span>
+                {diasTour(a).map((tour, i) => (
+                  <div key={i} className="flex justify-between gap-2">
+                    <span className="text-slate-400">🗺️ {passeio ? `Dia ${i + 2}` : diasTour(a).length > 1 ? `Tour ${i + 1}` : 'Tour'}</span>
                     <span className="text-right">
                       {tour.hora}{tour.hora_fim ? `–${tour.hora_fim}` : ''} · {formatarData(tour.data)}
                       {tour.roteiro ? ` · ${tour.roteiro}` : ''}{tour.embarque ? ` · embarque: ${tour.embarque}` : ''}
                     </span>
                   </div>
-                )}
+                ))}
                 {a.ida_e_volta && a.data_volta && (
                   <div className="flex justify-between gap-2">
                     <span className="text-slate-400">🛫 OUT</span>
@@ -430,16 +435,19 @@ function CardAgendamento({
               )
             )}
 
-            {a.origem && !isTransfer(a.tipo) && <Row label={labelOrigem(a.tipo)} value={a.origem} />}
-            {a.hora_fim && <Row label="Término previsto" value={a.hora_fim} />}
+            {a.origem && !isTransfer(a.tipo) && <Row label={dias.length > 1 ? `${labelOrigem(a.tipo)} (dia 1)` : labelOrigem(a.tipo)} value={a.origem} />}
+            {a.hora_fim && dias.length <= 1 && <Row label="Término previsto" value={a.hora_fim} />}
             {temVariosTrechos(a) ? (
               <>
-                {nomesEquipe(motoristasDoTrecho(a)) && <Row label={a.ida_e_volta ? 'Motoristas da ida' : 'Motoristas do transfer'} value={nomesEquipe(motoristasDoTrecho(a))!} />}
+                {nomesEquipe(motoristasDoTrecho(a)) && <Row label={a.ida_e_volta ? 'Motoristas da ida' : passeio ? 'Motoristas do dia 1' : 'Motoristas do transfer'} value={nomesEquipe(motoristasDoTrecho(a))!} />}
                 {a.trechos_extras?.map((t, i) => {
                   const equipe = nomesEquipe(motoristasDoTrecho(a, `extra-${i}`));
                   return equipe && <Row key={i} label={`Motoristas (${t.destino})`} value={equipe} />;
                 })}
-                {tour && nomesEquipe(motoristasDoTrecho(a, 'tour')) && <Row label="Motoristas do tour" value={nomesEquipe(motoristasDoTrecho(a, 'tour'))!} />}
+                {diasTour(a).map((t, i) => {
+                  const equipe = nomesEquipe(motoristasDoTrecho(a, `tour-${i}`));
+                  return equipe && <Row key={`t${i}`} label={`Motoristas (${passeio ? `dia ${i + 2}` : `tour ${formatarData(t.data)}`})`} value={equipe} />;
+                })}
                 {a.ida_e_volta && nomesEquipe(motoristasDoTrecho(a, 'volta')) && <Row label="Motoristas da volta" value={nomesEquipe(motoristasDoTrecho(a, 'volta'))!} />}
               </>
             ) : (
@@ -450,10 +458,12 @@ function CardAgendamento({
             {a.voo_ida && <Row label={a.ida_e_volta ? 'Voo de ida' : 'Voo'} value={formatarVoo(a.voo_ida)} />}
             {a.voo_volta && <Row label="Voo de volta" value={formatarVoo(a.voo_volta)} />}
 
-            {a.valorCombinado && tour?.valor !== undefined && (
+            {a.valorCombinado && diasTour(a).some(t => t.valor !== undefined) && (
               <>
-                <Row label="Transfer" value={formatarMoeda(valorTransfer(a) ?? 0)} />
-                <Row label="City Tour" value={formatarMoeda(tour.valor)} />
+                <Row label={passeio ? 'Dia 1' : 'Transfer'} value={formatarMoeda(valorTransfer(a) ?? 0)} />
+                {diasTour(a).map((t, i) => t.valor !== undefined && (
+                  <Row key={`v${i}`} label={passeio ? `Dia ${i + 2}` : `City Tour ${formatarData(t.data)}`} value={formatarMoeda(t.valor)} />
+                ))}
               </>
             )}
             {a.valorCombinado && (
@@ -507,8 +517,7 @@ function CardAgendamento({
                 ].filter(Boolean).join(' | ')} />
               )}
               {resposta.item_volumoso && <Row label="Item volumoso" value={resposta.item_volumoso_desc || 'Sim'} />}
-              {resposta.roteiro && <Row label="Roteiro" value={resposta.roteiro} />}
-              {resposta.embarque_tour && <Row label="Embarque tour" value={resposta.embarque_tour} />}
+              {linhasTour(a, resposta).map(([rotulo, valor], i) => <Row key={`tour${i}`} label={rotulo} value={valor} />)}
               {resposta.mobilidade_reduzida && <Row label="Mobilidade" value={resposta.mobilidade_reduzida_desc || 'Necessita atenção'} />}
               {resposta.observacoes && <Row label="Obs." value={resposta.observacoes} />}
             </div>

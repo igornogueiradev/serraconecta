@@ -2,9 +2,9 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import type { Agendamento, ContratoTermos, LeadVoo, QuestionarioResposta } from '@/integrations/firebase/types';
 import { formatarMoeda } from '@/utils/financeiro/formatters';
-import { formatarRota, horaSaidaParaVoo, isTransfer, layoutTipo, montarRota, separarRota, valorTransfer } from '@/utils/financeiro/agendamento';
+import { diasDoServico, formatarRota, horaSaidaParaVoo, isTransfer, layoutTipo, montarRota, separarRota, valorDosTours, valorTransfer } from '@/utils/financeiro/agendamento';
 import { formatarCPF } from '@/utils/cpf';
-import { cidadesHospedagem, buscarHotel, equipamentosSugeridos, chaveLugar, comSaidaAjustada, etapasViagem, hospedagens, locaisDoTrecho, saidaIncompativel, vooInformado } from '@/utils/questionario';
+import { cidadesHospedagem, buscarHotel, equipamentosSugeridos, chaveLugar, comSaidaAjustada, etapasViagem, hospedagens, locaisDoTrecho, respostaDoDia, saidaIncompativel, vooInformado } from '@/utils/questionario';
 
 export const CONTRATADA = {
   razao_social: 'Thayná Dantas de Araújo – ME',
@@ -113,7 +113,7 @@ export interface ContratoDoc {
 }
 
 export type DadosCliente = Pick<QuestionarioResposta, 'nome' | 'telefone' | 'cpf' | 'adultos' | 'criancas'>
-  & Partial<Pick<QuestionarioResposta, 'hotel' | 'ponto_embarque' | 'embarque_tour' | 'roteiro' | 'num_voo' | 'num_voo_ida' | 'num_voo_volta'
+  & Partial<Pick<QuestionarioResposta, 'hotel' | 'ponto_embarque' | 'embarque_tour' | 'roteiro' | 'dias_tour' | 'num_voo' | 'num_voo_ida' | 'num_voo_volta'
     | 'hoteis' | 'horario_voo' | 'horario_voo_ida' | 'horario_voo_volta' | 'contrato_aceito_em' | 'assinatura_cliente'>>;
 
 function textoVoo(voo: LeadVoo) {
@@ -192,17 +192,41 @@ function itensTransfer(a: Agendamento, r: DadosCliente | null): BlocoContrato[] 
 }
 
 function itensTour(a: Agendamento, r: DadosCliente | null): BlocoContrato[] {
-  const t = a.city_tour ?? { data: a.data, hora: a.hora, hora_fim: a.hora_fim, embarque: a.origem, roteiro: a.destino };
-  const itens: BlocoContrato[] = [];
-  itens.push({ tipo: 'item', rotulo: 'Tipo de serviço', valor: `City Tour${t.roteiro ? ` — ${t.roteiro}` : ''}` });
-  itens.push({
-    tipo: 'item', rotulo: 'Data e horário',
-    valor: `${dataBR(t.data)}${t.hora ? ` às ${t.hora}h` : ''}${t.hora_fim ? `, término previsto às ${t.hora_fim}h` : ''}`,
-  });
-  const embarque = (a.city_tour ? r?.embarque_tour || r?.hotel : r?.ponto_embarque) || t.embarque;
-  if (embarque) itens.push({ tipo: 'item', rotulo: 'Local de embarque', valor: embarque });
-  if (r?.roteiro && r.roteiro !== t.roteiro) itens.push({ tipo: 'item', rotulo: 'Roteiro / pontos de interesse', valor: r.roteiro });
-  return itens;
+  const dias = diasDoServico(a);
+  const transfer = isTransfer(a.tipo);
+  const embarqueDoDia = (i: number, previsto?: string) => {
+    const d = respostaDoDia(a, r, i);
+    return (transfer && i === 0 && !r?.dias_tour ? d.embarque || r?.hotel : d.embarque) || previsto;
+  };
+  const horario = (t: { data: string; hora: string; hora_fim?: string }) =>
+    `${dataBR(t.data)}${t.hora ? ` às ${t.hora}h` : ''}${t.hora_fim ? `, término previsto às ${t.hora_fim}h` : ''}`;
+  if (dias.length <= 1) {
+    const t = dias[0] ?? { data: a.data, hora: a.hora, hora_fim: a.hora_fim, embarque: a.origem, roteiro: a.destino };
+    const itens: BlocoContrato[] = [];
+    itens.push({ tipo: 'item', rotulo: 'Tipo de serviço', valor: `City Tour${t.roteiro ? ` — ${t.roteiro}` : ''}` });
+    itens.push({ tipo: 'item', rotulo: 'Data e horário', valor: horario(t) });
+    const embarque = embarqueDoDia(0, t.embarque);
+    if (embarque) itens.push({ tipo: 'item', rotulo: 'Local de embarque', valor: embarque });
+    const roteiro = respostaDoDia(a, r, 0).roteiro;
+    if (roteiro && roteiro !== t.roteiro) itens.push({ tipo: 'item', rotulo: 'Roteiro / pontos de interesse', valor: roteiro });
+    return itens;
+  }
+  const comValor = dias.some(t => t.valor !== undefined);
+  return [
+    { tipo: 'item', rotulo: 'Tipo de serviço', valor: `City Tour em ${dias.length} dias` },
+    ...dias.map((t, i): BlocoContrato => {
+      const roteiro = respostaDoDia(a, r, i).roteiro;
+      const embarque = embarqueDoDia(i, t.embarque);
+      const partes = [
+        horario(t),
+        t.roteiro ? `roteiro: ${t.roteiro}` : '',
+        roteiro && roteiro !== t.roteiro ? `pontos de interesse: ${roteiro}` : '',
+        embarque ? `embarque: ${embarque}` : '',
+        comValor && t.valor !== undefined ? `valor: ${formatarMoeda(t.valor)}` : '',
+      ].filter(Boolean);
+      return { tipo: 'item', rotulo: `${i + 1}º dia`, valor: partes.join(' — ') };
+    }),
+  ];
 }
 
 function itensOutro(a: Agendamento, r: DadosCliente | null): BlocoContrato[] {
@@ -219,7 +243,7 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
   a = comSaidaAjustada(a, r);
   const termos = termosDoAgendamento(a);
   const temTransfer = isTransfer(a.tipo);
-  const temTour = !!a.city_tour || layoutTipo(a.tipo) === 'passeio';
+  const temTour = diasDoServico(a).length > 0 || layoutTipo(a.tipo) === 'passeio';
   const pacote = temTransfer && temTour;
 
   const nome = r?.nome || a.clienteNome || '';
@@ -240,8 +264,9 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
   if (temTour) {
     if (pacote) servico.push({ tipo: 'sub', texto: 'City Tour' });
     servico.push(...itensTour(a, r));
-    if (pacote && a.city_tour?.valor !== undefined) {
-      servico.push({ tipo: 'item', rotulo: 'Valor do city tour', valor: formatarMoeda(a.city_tour.valor) });
+    const valorTours = valorDosTours(a);
+    if (pacote && valorTours !== undefined) {
+      servico.push({ tipo: 'item', rotulo: 'Valor do city tour', valor: formatarMoeda(valorTours) });
     }
   }
   if (!temTransfer && !temTour) servico.push(...itensOutro(a, r));

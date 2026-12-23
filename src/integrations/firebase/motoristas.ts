@@ -5,8 +5,8 @@ import {
 import { format } from 'date-fns';
 import { getRespostaPorAgendamento } from './questionario';
 import { LABEL_TIPO_AGENDAMENTO } from '@/utils/financeiro/formatters';
-import { EU, extraComoTransfer, trechoExtra, formatarPassageiros, formatarRota, formatarVoo, isTransfer, motoristasDoTrecho, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
-import { formatarIdades, locaisDoTrecho, vooInformado } from '@/utils/questionario';
+import { EU, diaDoTrecho, diaTour, diasTour, extraComoTransfer, trechoExtra, formatarPassageiros, formatarRota, formatarVoo, isTransfer, layoutTipo, motoristasDoTrecho, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
+import { formatarIdades, locaisDoTrecho, respostaDoDia, vooInformado } from '@/utils/questionario';
 import type { Agendamento, AgendaMotorista, Motorista, QuestionarioResposta, ServicoMotorista } from './types';
 
 function uid(): string {
@@ -120,20 +120,21 @@ function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefi
       equipe,
     );
   }
-  if (t.leg === 'tour' && a.city_tour) {
-    const tour = a.city_tour;
+  const tour = diaTour(a, t.leg);
+  if (tour) {
+    const dia = respostaDoDia(a, r, diaDoTrecho(a, t.leg));
     return semVazios({
       data: tour.data,
       hora: tour.hora,
       hora_fim: tour.hora_fim,
-      tipo: 'City Tour',
+      tipo: layoutTipo(a.tipo) === 'passeio' ? LABEL_TIPO_AGENDAMENTO[a.tipo] ?? a.tipo : 'City Tour',
       equipe,
       rota: tour.roteiro,
-      embarque: r?.embarque_tour || tour.embarque,
+      embarque: dia.embarque || tour.embarque,
       hotel: r?.hotel,
       cliente_nome: r?.nome || a.clienteNome,
       cliente_telefone: r?.telefone || a.clienteTelefone,
-    cliente_telefone_extra: r?.telefone_extra,
+      cliente_telefone_extra: r?.telefone_extra,
       passageiros: r ? passageirosComIdades(r) : formatarPassageiros(a.adultos, a.criancas),
       equipamentos: r ? [
         (r.cadeirinha ?? 0) > 0 ? `${r.cadeirinha} cadeirinha(s)` : '',
@@ -142,7 +143,7 @@ function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefi
         r.mobilidade_reduzida ? `Mobilidade reduzida: ${r.mobilidade_reduzida_desc || 'sim'}` : '',
       ].filter(Boolean).join(' · ') : '',
       observacao: a.observacao,
-      observacao_cliente: [r?.roteiro ? `Roteiro: ${r.roteiro}` : '', r?.observacoes ?? ''].filter(Boolean).join(' · '),
+      observacao_cliente: [dia.roteiro ? `Roteiro: ${dia.roteiro}` : '', r?.observacoes ?? ''].filter(Boolean).join(' · '),
     });
   }
   const volta = t.leg === 'volta';
@@ -162,6 +163,7 @@ function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefi
     r.mobilidade_reduzida ? `Mobilidade reduzida: ${r.mobilidade_reduzida_desc || 'sim'}` : '',
   ].filter(Boolean).join(' · ') : '';
 
+  const roteiroPrincipal = layoutTipo(a.tipo) === 'passeio' ? respostaDoDia(a, r, 0).roteiro : !diasTour(a).length ? r?.roteiro : undefined;
   const trecho = t.leg === 'ida' && a.ida_e_volta ? 'IN' : volta ? 'OUT'
     : a.direcao === 'in' ? 'IN' : a.direcao === 'out' ? 'OUT' : undefined;
 
@@ -183,7 +185,7 @@ function servicoParaMotorista(t: Trecho, r: QuestionarioResposta | null | undefi
     bagagens,
     equipamentos,
     observacao: a.observacao,
-    observacao_cliente: [!a.city_tour && r?.roteiro ? `Roteiro: ${r.roteiro}` : '', r?.observacoes ?? ''].filter(Boolean).join(' · '),
+    observacao_cliente: [roteiroPrincipal ? `Roteiro: ${roteiroPrincipal}` : '', r?.observacoes ?? ''].filter(Boolean).join(' · '),
   });
 }
 
@@ -195,9 +197,9 @@ export async function sincronizarAgendasMotoristas(agendamentos: Agendamento[]) 
   const trechos: Trecho[] = [];
   for (const a of agendamentos) {
     if (a.status !== 'agendado' && a.status !== 'confirmado') continue;
-    if (a.ida_e_volta) {
+    if (a.ida_e_volta || (layoutTipo(a.tipo) === 'passeio' && diasTour(a).length)) {
       trechos.push({ agendamento: a, leg: 'ida', motoristaIds: motoristasDoTrecho(a), data: a.data, hora: a.hora });
-      if (a.data_volta) {
+      if (a.ida_e_volta && a.data_volta) {
         trechos.push({ agendamento: a, leg: 'volta', motoristaIds: motoristasDoTrecho(a, 'volta'), data: a.data_volta, hora: a.hora_volta ?? '' });
       }
     } else {
@@ -207,9 +209,10 @@ export async function sincronizarAgendasMotoristas(agendamentos: Agendamento[]) 
       const leg: TrechoAgendamento = `extra-${i}`;
       trechos.push({ agendamento: a, leg, motoristaIds: motoristasDoTrecho(a, leg), data: t.data, hora: t.hora });
     });
-    if (a.city_tour?.data) {
-      trechos.push({ agendamento: a, leg: 'tour', motoristaIds: motoristasDoTrecho(a, 'tour'), data: a.city_tour.data, hora: a.city_tour.hora });
-    }
+    diasTour(a).forEach((t, i) => {
+      const leg: TrechoAgendamento = `tour-${i}`;
+      if (t.data) trechos.push({ agendamento: a, leg, motoristaIds: motoristasDoTrecho(a, leg), data: t.data, hora: t.hora });
+    });
   }
 
   const nomes = new Map(motoristas.map(m => [m.id!, m.nome]));

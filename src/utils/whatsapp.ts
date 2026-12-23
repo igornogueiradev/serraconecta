@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { extraComoTransfer, formatarPassageiros, formatarRota, layoutTipo, trechoExtra, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
-import { etapasViagem, locaisDoTrecho, vooInformado } from '@/utils/questionario';
+import { diaDoTrecho, diaTour, extraComoTransfer, formatarPassageiros, formatarRota, isTransfer, layoutTipo, trechoExtra, type TrechoAgendamento } from '@/utils/financeiro/agendamento';
+import { etapasViagem, locaisDoTrecho, respostaDoDia, vooInformado } from '@/utils/questionario';
 import type { Agendamento, QuestionarioResposta } from '@/integrations/firebase/types';
 
 export function generateWhatsAppLink(
@@ -204,12 +204,18 @@ export function mensagemConfirmacao(
   r: QuestionarioResposta | null,
   assinatura: string,
 ): string {
-  if (leg === 'tour' && a.city_tour) {
-    const t = a.city_tour;
+  const t = diaTour(a, leg);
+  if (t) {
+    const dia = diaDoTrecho(a, leg);
+    const d = respostaDoDia(a, r, dia);
+    const embarque = d.embarque || (isTransfer(a.tipo) && dia === 0 && !r?.dias_tour ? r?.hotel : undefined) || t.embarque;
     return mensagemConfirmacao(
-      { ...a, tipo: 'passeio', data: t.data, hora: t.hora, hora_fim: t.hora_fim, destino: t.roteiro, origem: t.embarque, ida_e_volta: false },
+      {
+        ...a, tipo: 'passeio', data: t.data, hora: t.hora, hora_fim: t.hora_fim, destino: t.roteiro, origem: t.embarque,
+        ida_e_volta: false, city_tour: undefined, city_tours: undefined,
+      },
       undefined,
-      r && { ...r, ponto_embarque: r.embarque_tour || r.hotel || t.embarque, hotel: undefined },
+      r && { ...r, ponto_embarque: embarque, hotel: undefined, dias_tour: undefined },
       assinatura,
     );
   }
