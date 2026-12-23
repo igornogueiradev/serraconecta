@@ -110,11 +110,19 @@ export interface ContratoDoc {
   cliente: { nome: string; cpf: string; telefone: string };
   aceite?: string;
   assinaturaCliente?: string;
+  versao?: number;
 }
+
+export const VERSAO_CONTRATO = 2;
 
 export type DadosCliente = Pick<QuestionarioResposta, 'nome' | 'telefone' | 'cpf' | 'adultos' | 'criancas'>
   & Partial<Pick<QuestionarioResposta, 'hotel' | 'ponto_embarque' | 'embarque_tour' | 'roteiro' | 'dias_tour' | 'num_voo' | 'num_voo_ida' | 'num_voo_volta'
-    | 'hoteis' | 'horario_voo' | 'horario_voo_ida' | 'horario_voo_volta' | 'contrato_aceito_em' | 'assinatura_cliente'>>;
+    | 'hoteis' | 'horario_voo' | 'horario_voo_ida' | 'horario_voo_volta' | 'contrato_aceito_em' | 'contrato_aceito_doc' | 'assinatura_cliente'>>;
+
+function versaoDoContrato(a: Agendamento, r: DadosCliente | null) {
+  if (!a.contrato_aceito || !r?.contrato_aceito_doc) return VERSAO_CONTRATO;
+  return lerContrato(r.contrato_aceito_doc)?.versao ?? 1;
+}
 
 function textoVoo(voo: LeadVoo) {
   const partes = [[voo.companhia, voo.numero].filter(Boolean).join(' '), voo.horario ? `às ${voo.horario}h` : ''].filter(Boolean);
@@ -142,11 +150,7 @@ function detalheEndereco(a: Agendamento, r: DadosCliente | null, volta: boolean)
 function itensTransfer(a: Agendamento, r: DadosCliente | null): BlocoContrato[] {
   const itens: BlocoContrato[] = [];
   const [origem, destino] = separarRota(a.destino, a.origem);
-  const rota = origem && destino ? `${origem} → ${destino}` : formatarRota(a.destino) || 'Traslado';
-  const percurso = a.trechos_extras?.length
-    ? [rota, ...a.trechos_extras.map(t => t.destino), a.ida_e_volta ? separarRota(a.destino_volta, a.origem_volta)[1] : ''].filter(Boolean).join(' → ')
-    : `${rota}${a.ida_e_volta ? ' (ida e volta)' : ''}`;
-  itens.push({ tipo: 'item', rotulo: 'Tipo de serviço', valor: `Traslado ${percurso}` });
+  itens.push({ tipo: 'item', rotulo: 'Tipo de serviço', valor: `Traslado ${percursoTransfer(a)}` });
 
   const partida = !a.ida_e_volta && a.direcao === 'out';
   const dadosIda = vooInformado(a, r);
@@ -239,6 +243,85 @@ function itensOutro(a: Agendamento, r: DadosCliente | null): BlocoContrato[] {
   return itens;
 }
 
+function comHotel(lugar: string | undefined, hotel?: string) {
+  if (!lugar) return hotel;
+  return hotel && chaveLugar(hotel) !== chaveLugar(lugar) ? `${lugar} — ${hotel}` : lugar;
+}
+
+function percursoTransfer(a: Agendamento) {
+  const [origem, destino] = separarRota(a.destino, a.origem);
+  const rota = origem && destino ? `${origem} → ${destino}` : formatarRota(a.destino) || 'Traslado';
+  return a.trechos_extras?.length
+    ? [rota, ...a.trechos_extras.map(t => t.destino), a.ida_e_volta ? separarRota(a.destino_volta, a.origem_volta)[1] : ''].filter(Boolean).join(' → ')
+    : `${rota}${a.ida_e_volta ? ' (ida e volta)' : ''}`;
+}
+
+function etapasDoContrato(a: Agendamento, r: DadosCliente | null): BlocoContrato[] {
+  const dias = diasDoServico(a);
+  const transfer = isTransfer(a.tipo);
+  const comValor = dias.some(t => t.valor !== undefined);
+  const extras = a.trechos_extras?.length ?? 0;
+  const blocos: BlocoContrato[] = [];
+  etapasViagem(a).forEach(e => {
+    if (e.rotulo === 'Roteiro') {
+      const i = e.dia ?? 0;
+      const t = dias[i];
+      const resposta = respostaDoDia(a, r, i);
+      const embarque = (transfer && i === 0 && !r?.dias_tour ? resposta.embarque || r?.hotel : resposta.embarque) || t.embarque;
+      blocos.push({ tipo: 'sub', texto: dias.length > 1 ? `${e.titulo} — ${i + 1}º dia` : e.titulo });
+      blocos.push({ tipo: 'item', rotulo: 'Data e horário', valor: `${dataBR(t.data)}${t.hora ? ` às ${t.hora}h` : ''}${t.hora_fim ? `, término previsto às ${t.hora_fim}h` : ''}` });
+      if (embarque) blocos.push({ tipo: 'item', rotulo: 'Embarque', valor: embarque });
+      if (t.roteiro) blocos.push({ tipo: 'item', rotulo: 'Roteiro', valor: t.roteiro });
+      if (resposta.roteiro && resposta.roteiro !== t.roteiro) blocos.push({ tipo: 'item', rotulo: 'Pontos de interesse', valor: resposta.roteiro });
+      if (comValor && t.valor !== undefined) blocos.push({ tipo: 'item', rotulo: 'Valor', valor: formatarMoeda(t.valor) });
+      return;
+    }
+    let titulo = e.titulo;
+    let quando = `${dataBR(e.data)} às ${e.hora}h`;
+    let embarque = e.origem;
+    let destino = e.destino;
+    if (e.leg === 'ida' || e.leg === 'volta') {
+      const volta = e.leg === 'volta';
+      const dadosVoo = vooInformado(a, r, volta);
+      const voo = textoVoo(dadosVoo);
+      const locais = locaisDoTrecho(a, r, volta);
+      if (a.ida_e_volta) titulo = volta ? 'Volta' : 'Ida';
+      quando = e.aeroportoDestino
+        ? `${dataBR(e.data)}, saída às ${e.hora}h${detalheSaida(voo, e.hora, dadosVoo.horario)}`
+        : `${quando}${voo ? ` (${voo})` : ''}`;
+      if (!e.aeroportoOrigem) embarque = comHotel(e.origem, locais.embarque);
+      if (!e.aeroportoDestino) destino = comHotel(e.destino, locais.hotel);
+    } else {
+      const n = Number(String(e.leg).split('-')[1]);
+      titulo = extras > 1 ? `Trecho adicional ${n + 1}` : 'Trecho adicional';
+      if (!e.aeroportoOrigem) embarque = comHotel(e.origem, buscarHotel(r?.hoteis, e.origem));
+      if (!e.aeroportoDestino) destino = comHotel(e.destino, buscarHotel(r?.hoteis, e.destino));
+    }
+    blocos.push({ tipo: 'sub', texto: titulo });
+    blocos.push({ tipo: 'item', rotulo: 'Data e horário', valor: quando });
+    if (embarque) blocos.push({ tipo: 'item', rotulo: 'Embarque', valor: embarque });
+    if (destino) blocos.push({ tipo: 'item', rotulo: 'Destino', valor: destino });
+  });
+  return blocos;
+}
+
+function servicoPorEtapas(a: Agendamento, r: DadosCliente | null, temTransfer: boolean, temTour: boolean): BlocoContrato[] {
+  const dias = diasDoServico(a);
+  const pacote = temTransfer && temTour;
+  const tour = dias.length > 1 ? `City Tour em ${dias.length} dias` : 'City Tour';
+  const tipo = temTransfer
+    ? `Traslado ${percursoTransfer(a)}${pacote ? ` + ${tour}` : ''}`
+    : dias.length > 1 ? tour : `City Tour${dias[0]?.roteiro ? ` — ${dias[0].roteiro}` : ''}`;
+  const servico: BlocoContrato[] = [{ tipo: 'item', rotulo: 'Tipo de serviço', valor: tipo }, ...etapasDoContrato(a, r)];
+  servico.push({ tipo: 'sub', texto: 'Resumo' });
+  if (pacote && a.valorCombinado !== undefined) {
+    servico.push({ tipo: 'item', rotulo: 'Valor do transfer', valor: formatarMoeda(valorTransfer(a) ?? 0) });
+    const valorTours = valorDosTours(a);
+    if (valorTours !== undefined) servico.push({ tipo: 'item', rotulo: 'Valor do city tour', valor: formatarMoeda(valorTours) });
+  }
+  return servico;
+}
+
 export function montarContrato(a: Agendamento, r: DadosCliente | null): ContratoDoc {
   a = comSaidaAjustada(a, r);
   const termos = termosDoAgendamento(a);
@@ -253,24 +336,28 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
   const criancas = r?.criancas ?? a.criancas ?? 0;
   const pax = adultos + criancas;
 
-  const servico: BlocoContrato[] = [];
-  if (temTransfer) {
-    if (pacote) servico.push({ tipo: 'sub', texto: 'Transfer' });
-    servico.push(...itensTransfer(a, r));
-    if (pacote && a.valorCombinado !== undefined) {
-      servico.push({ tipo: 'item', rotulo: 'Valor do transfer', valor: formatarMoeda(valorTransfer(a) ?? 0) });
+  const versao = versaoDoContrato(a, r);
+  const porEtapas = versao >= 2 && (temTransfer || temTour);
+  const servico: BlocoContrato[] = porEtapas ? servicoPorEtapas(a, r, temTransfer, temTour) : [];
+  if (!porEtapas) {
+    if (temTransfer) {
+      if (pacote) servico.push({ tipo: 'sub', texto: 'Transfer' });
+      servico.push(...itensTransfer(a, r));
+      if (pacote && a.valorCombinado !== undefined) {
+        servico.push({ tipo: 'item', rotulo: 'Valor do transfer', valor: formatarMoeda(valorTransfer(a) ?? 0) });
+      }
     }
-  }
-  if (temTour) {
-    if (pacote) servico.push({ tipo: 'sub', texto: 'City Tour' });
-    servico.push(...itensTour(a, r));
-    const valorTours = valorDosTours(a);
-    if (pacote && valorTours !== undefined) {
-      servico.push({ tipo: 'item', rotulo: 'Valor do city tour', valor: formatarMoeda(valorTours) });
+    if (temTour) {
+      if (pacote) servico.push({ tipo: 'sub', texto: 'City Tour' });
+      servico.push(...itensTour(a, r));
+      const valorTours = valorDosTours(a);
+      if (pacote && valorTours !== undefined) {
+        servico.push({ tipo: 'item', rotulo: 'Valor do city tour', valor: formatarMoeda(valorTours) });
+      }
     }
+    if (!temTransfer && !temTour) servico.push(...itensOutro(a, r));
+    if (pacote) servico.push({ tipo: 'sub', texto: 'Resumo' });
   }
-  if (!temTransfer && !temTour) servico.push(...itensOutro(a, r));
-  if (pacote) servico.push({ tipo: 'sub', texto: 'Resumo' });
   if (pax) {
     const detalhe = criancas ? ` (${adultos} ${adultos === 1 ? 'adulto' : 'adultos'}, ${criancas} ${criancas === 1 ? 'criança' : 'crianças'})` : '';
     servico.push({ tipo: 'item', rotulo: 'Quantidade de passageiros', valor: `${String(pax).padStart(2, '0')} PAX${detalhe}` });
@@ -331,7 +418,12 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
         titulo: '4. DO CANCELAMENTO E REMARCAÇÃO',
         blocos: [
           { tipo: 'p', texto: 'O CONTRATANTE poderá solicitar o cancelamento ou a remarcação do serviço com antecedência mínima de 48 (quarenta e oito) horas em relação ao horário previamente agendado.' },
-          { tipo: 'p', texto: 'Nos casos de solicitação realizada com antecedência mínima de 48 (quarenta e oito) horas, o valor antecipadamente pago poderá ser utilizado para remarcação do serviço para outra data, mediante disponibilidade da CONTRATADA.' },
+          ...(versao >= 2 ? [
+            { tipo: 'p', texto: 'Nos casos de solicitação realizada com antecedência mínima de 48 (quarenta e oito) horas, o CONTRATANTE poderá optar pela remarcação do serviço para outra data, mediante disponibilidade da CONTRATADA, ou pela restituição integral do valor antecipadamente pago. A restituição será efetuada em até 7 (sete) dias úteis contados da data da solicitação de cancelamento, preferencialmente via PIX para a conta indicada pelo CONTRATANTE.' },
+            { tipo: 'p', texto: 'Caso o serviço seja cancelado por iniciativa da CONTRATADA, o valor antecipadamente pago será integralmente restituído ao CONTRATANTE no mesmo prazo de até 7 (sete) dias úteis, salvo se as partes acordarem a remarcação.' },
+          ] as BlocoContrato[] : [
+            { tipo: 'p', texto: 'Nos casos de solicitação realizada com antecedência mínima de 48 (quarenta e oito) horas, o valor antecipadamente pago poderá ser utilizado para remarcação do serviço para outra data, mediante disponibilidade da CONTRATADA.' } as BlocoContrato,
+          ]),
           { tipo: 'p', texto: 'Solicitações de cancelamento ou remarcação realizadas com menos de 48 (quarenta e oito) horas de antecedência, bem como o não comparecimento do CONTRATANTE no horário e local previamente estabelecidos, não darão direito à restituição do valor antecipadamente pago, considerando que o período e a disponibilidade da CONTRATADA foram previamente reservados.' },
           { tipo: 'p', texto: 'Eventuais situações excepcionais serão analisadas individualmente pela CONTRATADA, considerando as circunstâncias apresentadas e a possibilidade de remarcação do serviço.' },
         ],
@@ -375,6 +467,7 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
     cliente: { nome, cpf, telefone },
     aceite,
     assinaturaCliente: r?.assinatura_cliente || undefined,
+    ...(versao >= 2 ? { versao } : {}),
   };
 }
 
