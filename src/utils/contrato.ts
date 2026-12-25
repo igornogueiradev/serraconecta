@@ -113,7 +113,7 @@ export interface ContratoDoc {
   versao?: number;
 }
 
-export const VERSAO_CONTRATO = 3;
+export const VERSAO_CONTRATO = 4;
 
 const PRAZO_RESTITUICAO = 'em até 7 (sete) dias úteis contados da data da solicitação de cancelamento, preferencialmente via PIX para a conta indicada pelo CONTRATANTE';
 const POR_INICIATIVA_DA_CONTRATADA = 'Caso o serviço seja cancelado por iniciativa da CONTRATADA, o valor antecipadamente pago será integralmente restituído ao CONTRATANTE no mesmo prazo de até 7 (sete) dias úteis, salvo se as partes acordarem a remarcação.';
@@ -388,16 +388,20 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
 
   const saldoPct = 100 - termos.entrada_pct;
   const entrada = entradaDoContrato(a);
+  const quitacaoSaldo = versao >= 4
+    ? ', que deverá estar integralmente quitado até a data de realização do serviço, antes do seu início, salvo condição diferente previamente acordada entre as partes.'
+    : ' para pagamento no dia da realização do passeio, transfer ou demais serviços contratados, salvo condição diferente previamente acordada entre as partes.';
+  const rotuloSaldo = versao >= 4 ? 'Saldo até o dia do serviço' : 'Saldo no dia do serviço';
   const pagamento: BlocoContrato[] = entrada.combinada ? [
     { tipo: 'p', texto: `Para confirmação e garantia da reserva do serviço contratado, o CONTRATANTE deverá realizar o pagamento antecipado de ${moedaComExtenso(entrada.valor)}, valor de entrada combinado entre as partes.` },
-    { tipo: 'p', texto: `O valor pago antecipadamente será abatido do preço total do serviço, permanecendo o saldo de ${moedaComExtenso(entrada.saldo)} para pagamento no dia da realização do passeio, transfer ou demais serviços contratados, salvo condição diferente previamente acordada entre as partes.` },
+    { tipo: 'p', texto: `O valor pago antecipadamente será abatido do preço total do serviço, permanecendo o saldo de ${moedaComExtenso(entrada.saldo)}${quitacaoSaldo}` },
   ] : [
     { tipo: 'p', texto: `Para confirmação e garantia da reserva do serviço contratado, o CONTRATANTE deverá realizar o pagamento antecipado correspondente a ${pct(termos.entrada_pct)} do valor total contratado.` },
-    { tipo: 'p', texto: `O valor pago antecipadamente será abatido do preço total do serviço, permanecendo o saldo de ${pct(saldoPct)} para pagamento no dia da realização do passeio, transfer ou demais serviços contratados, salvo condição diferente previamente acordada entre as partes.` },
+    { tipo: 'p', texto: `O valor pago antecipadamente será abatido do preço total do serviço, permanecendo o saldo de ${pct(saldoPct)}${quitacaoSaldo}` },
   ];
   if (a.valorCombinado) {
     pagamento.push({ tipo: 'item', rotulo: entrada.combinada ? 'Entrada' : `Entrada (${termos.entrada_pct}%)`, valor: formatarMoeda(entrada.valor) });
-    pagamento.push({ tipo: 'item', rotulo: entrada.combinada ? 'Saldo no dia do serviço' : `Saldo no dia do serviço (${saldoPct}%)`, valor: formatarMoeda(entrada.saldo) });
+    pagamento.push({ tipo: 'item', rotulo: entrada.combinada ? rotuloSaldo : `${rotuloSaldo} (${saldoPct}%)`, valor: formatarMoeda(entrada.saldo) });
   }
   pagamento.push({ tipo: 'p', texto: 'A reserva do serviço será considerada confirmada após a identificação do pagamento do valor de entrada.' });
 
