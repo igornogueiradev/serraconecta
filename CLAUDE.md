@@ -110,6 +110,8 @@ Webapp pessoal exclusivo de Igor (igor_flavio12@hotmail.com) para gestão de age
 - Saída no horário do voo ou depois dele: `saidaIncompativel()`; o formulário não salva, o contrato usa voo − 4h40 (`comSaidaAjustada()`) e o painel só assina depois de "Usar saída às ..."
 - Regras: cliente só grava a resposta antes de responder ou com `questionario_edicao_habilitada`
 - Versão 2 do contrato (`VERSAO_CONTRATO`, gravada em `ContratoDoc.versao`): serviço por etapa em ordem de data (Ida / Trecho adicional / City Tour / Volta com Data e horário, Embarque e Destino com o hotel) + Resumo; cancelamento com reembolso integral em até 7 dias úteis (≥ 48h ou por iniciativa da contratada). Contrato já aceito sem `versao` continua na versão 1 (`versaoDoContrato()`), texto idêntico ao antigo
+- Versão 3: cancelamento com mais de 72h → remarcação ou reembolso integral; entre 72h e 48h → 70% do valor pago; ambos em até 7 dias úteis (`restituicao()`). Aceites v1/v2 continuam com o próprio texto
+- O FAQ da landing page (cancelamento, reserva, pagamento) deve dizer o mesmo que o contrato: mudou um, muda o outro
 
 ### Trechos adicionais (dez/2026)
 - `trechos_extras[] { data, hora, origem, destino, motoristas? }` no Transfer (ex.: POA → Nova Petrópolis → Gramado → POA); cada um vira trecho `extra-N` na Agenda, agenda do motorista, voucher, questionário, contrato e "Confirmar com cliente". Valor incluído no valor do transfer

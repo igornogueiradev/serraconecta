@@ -113,7 +113,29 @@ export interface ContratoDoc {
   versao?: number;
 }
 
-export const VERSAO_CONTRATO = 2;
+export const VERSAO_CONTRATO = 3;
+
+const PRAZO_RESTITUICAO = 'em até 7 (sete) dias úteis contados da data da solicitação de cancelamento, preferencialmente via PIX para a conta indicada pelo CONTRATANTE';
+const POR_INICIATIVA_DA_CONTRATADA = 'Caso o serviço seja cancelado por iniciativa da CONTRATADA, o valor antecipadamente pago será integralmente restituído ao CONTRATANTE no mesmo prazo de até 7 (sete) dias úteis, salvo se as partes acordarem a remarcação.';
+
+function restituicao(versao: number): BlocoContrato[] {
+  if (versao >= 3) {
+    return [
+      { tipo: 'p', texto: `Nos casos de solicitação realizada com antecedência superior a 72 (setenta e duas) horas, o CONTRATANTE poderá optar pela remarcação do serviço para outra data, mediante disponibilidade da CONTRATADA, ou pela restituição integral do valor antecipadamente pago, que será efetuada ${PRAZO_RESTITUICAO}.` },
+      { tipo: 'p', texto: 'Nos casos de solicitação realizada com antecedência entre 72 (setenta e duas) e 48 (quarenta e oito) horas, será restituído ao CONTRATANTE o equivalente a 70% (setenta por cento) do valor antecipadamente pago, no mesmo prazo de até 7 (sete) dias úteis.' },
+      { tipo: 'p', texto: POR_INICIATIVA_DA_CONTRATADA },
+    ];
+  }
+  if (versao === 2) {
+    return [
+      { tipo: 'p', texto: `Nos casos de solicitação realizada com antecedência mínima de 48 (quarenta e oito) horas, o CONTRATANTE poderá optar pela remarcação do serviço para outra data, mediante disponibilidade da CONTRATADA, ou pela restituição integral do valor antecipadamente pago. A restituição será efetuada ${PRAZO_RESTITUICAO}.` },
+      { tipo: 'p', texto: POR_INICIATIVA_DA_CONTRATADA },
+    ];
+  }
+  return [
+    { tipo: 'p', texto: 'Nos casos de solicitação realizada com antecedência mínima de 48 (quarenta e oito) horas, o valor antecipadamente pago poderá ser utilizado para remarcação do serviço para outra data, mediante disponibilidade da CONTRATADA.' },
+  ];
+}
 
 export type DadosCliente = Pick<QuestionarioResposta, 'nome' | 'telefone' | 'cpf' | 'adultos' | 'criancas'>
   & Partial<Pick<QuestionarioResposta, 'hotel' | 'ponto_embarque' | 'embarque_tour' | 'roteiro' | 'dias_tour' | 'num_voo' | 'num_voo_ida' | 'num_voo_volta'
@@ -418,12 +440,7 @@ export function montarContrato(a: Agendamento, r: DadosCliente | null): Contrato
         titulo: '4. DO CANCELAMENTO E REMARCAÇÃO',
         blocos: [
           { tipo: 'p', texto: 'O CONTRATANTE poderá solicitar o cancelamento ou a remarcação do serviço com antecedência mínima de 48 (quarenta e oito) horas em relação ao horário previamente agendado.' },
-          ...(versao >= 2 ? [
-            { tipo: 'p', texto: 'Nos casos de solicitação realizada com antecedência mínima de 48 (quarenta e oito) horas, o CONTRATANTE poderá optar pela remarcação do serviço para outra data, mediante disponibilidade da CONTRATADA, ou pela restituição integral do valor antecipadamente pago. A restituição será efetuada em até 7 (sete) dias úteis contados da data da solicitação de cancelamento, preferencialmente via PIX para a conta indicada pelo CONTRATANTE.' },
-            { tipo: 'p', texto: 'Caso o serviço seja cancelado por iniciativa da CONTRATADA, o valor antecipadamente pago será integralmente restituído ao CONTRATANTE no mesmo prazo de até 7 (sete) dias úteis, salvo se as partes acordarem a remarcação.' },
-          ] as BlocoContrato[] : [
-            { tipo: 'p', texto: 'Nos casos de solicitação realizada com antecedência mínima de 48 (quarenta e oito) horas, o valor antecipadamente pago poderá ser utilizado para remarcação do serviço para outra data, mediante disponibilidade da CONTRATADA.' } as BlocoContrato,
-          ]),
+          ...restituicao(versao),
           { tipo: 'p', texto: 'Solicitações de cancelamento ou remarcação realizadas com menos de 48 (quarenta e oito) horas de antecedência, bem como o não comparecimento do CONTRATANTE no horário e local previamente estabelecidos, não darão direito à restituição do valor antecipadamente pago, considerando que o período e a disponibilidade da CONTRATADA foram previamente reservados.' },
           { tipo: 'p', texto: 'Eventuais situações excepcionais serão analisadas individualmente pela CONTRATADA, considerando as circunstâncias apresentadas e a possibilidade de remarcação do serviço.' },
         ],
